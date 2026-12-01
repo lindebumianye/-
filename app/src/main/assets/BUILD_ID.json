@@ -1,8 +1,8 @@
 {
-  "build_id": "3c",
+  "build_id": "3d",
   "app": "蛊仙传",
-  "server_pkg": "青茅山_v3c.zip",
-  "android_pkg": "安卓_v3c.zip",
+  "server_pkg": "青茅山_v3d.zip",
+  "android_pkg": "安卓_v3d.zip",
   "required_intents": [
     "stall_list",
     "stall_add",
@@ -18,5 +18,5 @@
     "friend_reject",
     "chat"
   ],
-  "说明": "两端唯一版本戳。服务端启动时自检白名单，登录后下发 type=build；前端比对 QM_BUILD_ID，不一致弹红条。"
+  "说明": "两端唯一版本戳。服务端启动自检白名单，登录后下发 type=build；前端比对 QM_BUILD_ID。3d 修复 DOM 骨架 / 样式覆盖 / 摆摊上架 / 私聊气泡。"
 }

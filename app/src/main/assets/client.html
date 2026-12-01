@@ -1714,7 +1714,7 @@ window.ST = { open:open, update:update, close:close, isOpen:isOpen, version:'2x'
 </style>
 <script id="qmBuildJs">
 /* ===== 阶段3c：两端版本契约（只提示，不阻断游戏）===== */
-window.QM_BUILD_ID='3c';
+window.QM_BUILD_ID='3d';
 window.QM_BUILD_SEEN=false;
 function qmBuildBar(){var b=document.getElementById('qmBuildBar');
   if(!b){b=document.createElement('div');b.id='qmBuildBar';
@@ -1733,6 +1733,149 @@ window.qmBuildCheck=function(m){
   var b=document.getElementById('qmBuildBar');if(b)b.style.display='none';
 };
 </script>
+
+<style id="qm3dCss">
+/* ============================================================
+   阶段3d 最终层：必须排在 qm3bCss / qmAppCss(2z) 之后。
+   关键规则全部 !important，就算以后生成链重排顺序也不会被覆盖回去。
+   ============================================================ */
+
+/* ---- 战斗：横屏左右分，左半动画 / 右上交互 / 右下日志 ---- */
+#fightCard.on{display:grid !important;grid-template-columns:1fr 1fr !important;
+  grid-template-rows:auto auto minmax(0,1fr) auto;gap:6px;align-content:stretch}
+#fightCard.on>h2{grid-column:1/-1;grid-row:1}
+#fightCard.on>#fightStat{grid-column:1/-1;grid-row:2}
+#fightCard.on>#btStage{grid-column:1 !important;grid-row:3 !important;
+  min-height:0;min-width:0;display:block !important}
+#fightCard.on>#qm3bRight{grid-column:2 !important;grid-row:3 !important;
+  display:flex !important;flex-direction:column;gap:6px;min-width:0;min-height:0}
+#qm3bRight>#qm3aLeft{flex:1 1 56%;min-height:0;overflow:auto;
+  display:flex !important;flex-direction:column;gap:5px}
+#qm3bRight>#qm3bLog{flex:1 1 44%;min-height:80px;display:flex;flex-direction:column;
+  border:1px solid var(--line);border-radius:8px;background:#090d0f;overflow:hidden}
+#qm3bLog .bt-log{flex:1;min-height:0;max-height:none !important;border:0;border-radius:0}
+#qm3bLog .bt-loglist{max-height:none}
+#btStage .bt-mid{height:100%;min-height:0}
+#btStage .bt-field{overflow:auto}
+#fightCard.on>#track{display:none}
+
+/* ---- 地图：长方形格子，横向铺满手机屏 ---- */
+#mapGrid{width:100% !important;max-width:none !important;
+  grid-template-columns:repeat(var(--qm-view-n,15),1fr) !important}
+#mapGrid .tile{aspect-ratio:1.9/1 !important;font-size:8px !important;padding:0 !important;min-height:0}
+
+/* ---- 小地图 22×22：canvas 是 176×176，显示尺寸不许被 2z 压成 104×78 ---- */
+#miniMap{width:176px !important;height:176px !important}
+
+/* ---- 摆摊面板：压过一切浮层，保证点得开 ---- */
+#stOverlay{z-index:300 !important}
+
+/* ---- 大地图：可用传送蛊按钮行（无可用蛊时隐藏） ---- */
+#bmTeleGu{display:none;gap:5px;flex-wrap:wrap;width:100%;order:9}
+#bmTeleGu button{font-size:10px;padding:2px 8px;border-radius:5px;
+  border:1px solid var(--gold);background:#2a2a22;color:var(--gold);cursor:pointer}
+
+/* ---- 聊天面板：QQ 式左右 + 自己金色 / 好友蓝色 / 陌生人白色 ---- */
+#chatCard{display:flex !important;flex-direction:column;min-height:0;padding-top:6px !important}
+#chatTabs{display:flex;gap:6px;border-bottom:1px solid var(--line);padding-bottom:5px;margin-bottom:5px}
+#chatTabs button{flex:1;font-size:10px;padding:3px 6px;border-radius:6px;
+  border:1px solid var(--line);background:#171b19;color:var(--dim);cursor:pointer}
+#chatTabs button.on{border-color:var(--gold);color:var(--gold);background:#2a2a22}
+#chatWorld{display:flex;flex-direction:column;flex:1;min-height:0}
+#chatList{flex:1;min-height:60px;overflow:auto;font-size:11px;line-height:1.6;padding:2px 4px}
+.cm-row{display:flex;gap:6px;align-items:baseline;margin:3px 0;word-break:break-word}
+.cm-row .cm-name{flex:0 0 auto;font-size:10px}
+.cm-row .cm-msg{flex:1;min-width:0}
+.cm-row.mine{justify-content:flex-end !important}
+.cm-row.mine .cm-msg{text-align:right;color:#e8c46a !important}
+.cm-row.mine .cm-name{color:#e8c46a !important}
+.cm-row.friend .cm-name,.cm-row.friend .cm-msg{color:#6fa8e8 !important}
+.cm-row.stranger .cm-name,.cm-row.stranger .cm-msg{color:#eef2ee !important}
+.cm-row.sys{color:var(--dim);font-size:10px}
+#chatSend{display:flex;gap:5px;margin-top:5px}
+#chatInput{flex:1;min-width:0;font-size:10px}
+#chatSys{overflow:auto;font-size:10px;flex:1;min-height:0}
+
+/* ---- 私聊：左好友列表 / 右气泡（参考用户示例） ---- */
+.fr3{display:grid;grid-template-columns:36% 1fr;gap:8px;min-height:250px}
+.fr3-l{border-right:1px solid var(--line);padding-right:8px;min-width:0}
+.fr3-head{font-size:11px;color:var(--gold);letter-spacing:2px;margin-bottom:5px}
+.fr3-search{margin-bottom:5px}
+.fr3-search input{width:100%;font-size:10px;padding:4px 7px;border-radius:7px;
+  background:#0a121b;border:1px solid var(--line);color:var(--ink);outline:none}
+.fr3-list{max-height:230px;overflow:auto}
+.fr3-group{font-size:9px;color:var(--dim);letter-spacing:1px;padding:5px 4px 3px}
+.fr3-item{padding:5px 7px;border:1px solid var(--line);border-radius:7px;
+  margin-bottom:4px;cursor:pointer;font-size:11px;line-height:1.4}
+.fr3-item:hover{background:rgba(63,191,168,.07)}
+.fr3-item.on{border-color:var(--gold);color:var(--gold);background:#2a2a22}
+.fr3-item .fr3-sub{font-size:9px;color:var(--dim)}
+.fr3-req{border-color:#7a6a3a;background:#221f16}
+.fr3-req button{font-size:9px;margin:3px 4px 0 0}
+.fr3-empty{font-size:10px;color:var(--dim);text-align:center;padding:22px 8px;line-height:1.7}
+.fr3-r{display:flex;flex-direction:column;min-width:0}
+.fr3-chathead{font-size:11px;color:var(--gold);padding-bottom:5px;
+  border-bottom:1px solid var(--line);margin-bottom:5px}
+.fr3-msg{flex:1;min-height:110px;max-height:220px;overflow:auto;
+  display:flex;flex-direction:column;gap:5px;padding:3px 2px}
+.fr3-row{display:flex;align-items:flex-end;gap:6px;max-width:88%;align-self:flex-start}
+.fr3-row.mine{align-self:flex-end;flex-direction:row-reverse}
+.fr3-av{width:24px;height:24px;flex:0 0 24px;border-radius:50%;display:grid;place-items:center;
+  font-size:11px;border:1px solid var(--line);background:#12202b;color:var(--dim)}
+.fr3-row.mine .fr3-av{border-color:rgba(232,197,106,.5);color:var(--gold)}
+.fr3-bubble{padding:6px 10px;border-radius:10px;font-size:11px;line-height:1.55;
+  word-break:break-word;white-space:pre-wrap;background:linear-gradient(180deg,#1a2838,#131d2a);
+  border:1px solid var(--line);color:#e4ecf2;border-bottom-left-radius:3px}
+.fr3-row.mine .fr3-bubble{background:linear-gradient(180deg,#2c7a6d,#1f5d54);
+  border-color:rgba(63,191,168,.4);color:#eafff9;
+  border-bottom-left-radius:10px;border-bottom-right-radius:3px}
+.fr3-nick{font-size:9px;color:var(--dim);margin-bottom:2px}
+.fr3-foot{display:flex;gap:6px;align-items:flex-end;margin-top:6px}
+.fr3-foot textarea{flex:1;min-width:0;resize:none;min-height:34px;max-height:90px;
+  padding:6px 9px;font-size:11px;line-height:1.5;color:var(--ink);background:#0a121b;
+  border:1px solid var(--line);border-radius:8px;outline:none;font-family:inherit}
+.fr3-foot textarea:focus{border-color:rgba(63,191,168,.5)}
+.fr3-send{height:34px;font-size:10px}
+
+/* ---- 横屏手机：时间条置顶 / 玩家面板上移收紧 / 聊天下移避开小地图 ---- */
+@media (orientation:landscape) and (max-height:620px){
+  body{padding-top:2px !important}
+  h1{font-size:13px !important;margin:0 0 2px !important}
+  #status{font-size:9px;margin-bottom:2px}
+  #world>.card:first-child,#vWorld>.card:first-child{
+    position:fixed !important;top:2px !important;left:150px !important;right:6px !important;
+    z-index:40;height:26px;min-height:26px;padding:2px 8px !important;margin:0 !important;
+    display:flex !important;align-items:center;gap:8px;
+    background:rgba(20,24,22,.96);border:1px solid var(--line)}
+  #world>.card:first-child #clock,#vWorld>.card:first-child #clock{order:3;margin-left:auto;font-size:12px}
+  #world>.card:first-child .tag{font-size:9px}
+  #world>.card:first-child #worldStat,#vWorld>.card:first-child #worldStat{
+    font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #world>.card:first-child #fast,#vWorld>.card:first-child #fast{display:none}
+  #world .g3,#vWorld .g3{
+    grid-template-columns:minmax(140px,17%) 1fr !important;
+    gap:6px;padding-right:21% !important;margin-top:30px !important}
+  #world .g3>.card,#vWorld .g3>.card{padding:5px 6px;margin-bottom:4px}
+  #playerCard{max-height:calc(100vh - 44px);overflow:hidden}
+  #panel{font-size:9px !important;line-height:1.28 !important;max-height:148px;overflow:auto}
+  #panel .kv,#panel div{line-height:1.28}
+  .qiao{transform:scale(.62);transform-origin:center top;margin-bottom:-24px}
+  #qiaoCap{font-size:9px}
+  #playerCard .mini{font-size:9px;padding:2px 5px;margin:1px}
+  /* 小地图固定右上；聊天面板固定其下方，绝不重叠 */
+  #miniWrap{position:fixed !important;top:32px !important;right:6px !important;
+    width:190px !important;z-index:45}
+  #chatCard{position:fixed !important;right:6px !important;top:242px !important;
+    bottom:6px !important;width:20% !important;z-index:35;
+    padding:6px !important;background:#14181b;border:1px solid var(--line);border-radius:8px}
+  #fightCard.on{grid-template-columns:1fr 1fr !important}
+  #tilebar{bottom:0;padding:3px 6px;font-size:9px}
+}
+
+/* 收起小地图后，聊天面板上移拉长（蓝框位不再被小地图挤短） */
+body.qm-mini-folded #chatCard{top:64px !important}
+</style>
+
 </head>
 <body>
 <h1>蛊 仙 传</h1>
@@ -1805,6 +1948,7 @@ window.qmBuildCheck=function(m){
 
 <!-- 世界 -->
 <div id="world">
+  <!-- 3d 骨架：时间条是世界第一个 card，横屏时固定到顶部红框位 -->
   <div class="card" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
     <div><span id="clock" style="color:var(--gold);font-size:15px">—</span>
       <span class="tag" id="moonTag">—</span></div>
@@ -1813,7 +1957,8 @@ window.qmBuildCheck=function(m){
   </div>
 
   <div class="g3">
-    <div class="card">
+    <!-- 第一列：玩家面板（3d 收紧，避免显示不全） -->
+    <div class="card" id="playerCard">
       <h2>玩 家 面 板</h2><div class="kv" id="panel"></div>
       <div class="qiao"><div class="qiao-sea" id="qiaoSea"><div class="qiao-wave"></div></div><button class="qiao-text qiao-btn" id="qiaoBtn">空窍</button></div>
       <div style="text-align:center;font-size:10px;color:var(--dim)" id="qiaoCap">—</div>
@@ -1824,11 +1969,13 @@ window.qmBuildCheck=function(m){
       </div>
     </div>
 
+    <!-- 第二列：地图 card 与战斗 card 各自独立闭合（3b 曾漏掉地图 card 的 </div>） -->
     <div>
-      <div class="card"><h2 id="mapTitle">地 图</h2>
-        <div id="u2Bar" style="margin:2px 0 8px;display:flex;gap:6px;flex-wrap:wrap">
-          <div id="mapGrid"></div>
-        <div class="note">点击远处地块<b>自动寻路</b>（服务端 BFS）；红色=危险，深红=更危险。</div></div>
+      <div class="card" id="mapCard"><h2 id="mapTitle">地 图</h2>
+        <div id="u2Bar" style="margin:2px 0 8px;display:flex;gap:6px;flex-wrap:wrap"></div>
+        <div id="mapGrid"></div>
+        <div class="note">点击远处地块<b>自动寻路</b>（服务端 BFS）；红色=危险，深红=更危险。</div>
+      </div>
       <div class="card" id="fightCard" style="display:none">
         <h2>战 斗 <span class="tag">阈值 100 · 溢出继承</span></h2>
         <div class="kv" id="fightStat"></div>
@@ -1854,6 +2001,7 @@ window.qmBuildCheck=function(m){
       </div>
     </div>
 
+    <!-- 第三列：聊天面板（横屏时 fixed 到右下蓝框位，避开右上角小地图） -->
     <div class="card" id="chatCard">
   <h2 style="font-size:12px;margin:0 0 5px">聊 天</h2>
   <div id="chatTabs"><button data-ct="world" class="on" type="button">大世界</button><button data-ct="sys" type="button">系统</button></div>
@@ -1864,8 +2012,6 @@ window.qmBuildCheck=function(m){
   </div>
 </div>
 
-
-<!-- 阶段2c：右上角小地图，点击放大；放大图只显示探索过区域，未探索有迷雾 -->
 <div id="miniWrap" title="点击放大地图">
   <div id="miniHead"><span class="mm-title">小地图</span><button class="mini" id="miniFold" type="button" title="收起小地图（不挡按钮）">收起 ▲</button></div>
   <canvas id="miniMap" width="176" height="176"></canvas>
@@ -3250,7 +3396,7 @@ function u2StallRender(d){
     slots:(d.mine||[]).map(x=>({id:x.id,name:x.name,qty:x.qty,price:x.price,
       kind:x.kind,school:x.school,turn:x.turn,desc:x.desc})),
     bag:onlineBag(),
-    onList:p=>send({type:'stall_add',name:p.name,qty:p.qty,price:p.price}),
+    onList:p=>send({type:'stall_add',name:p.name,kind:p.kind,qty:p.qty,price:p.price}),
     onBuy:p=>send({type:'stall_buy',id:p.id,qty:p.qty}),
     onUnlist:p=>send({type:'stall_cancel',id:p.id})
   };
@@ -3603,5 +3749,133 @@ function drawMini(){
 </script>
 
 <!-- 阶段2y/2z 安卓副本结束 -->
+
+<script id="qm3dJs">
+/* ===== 阶段3d：摆摊按钮事件委托 + 私聊气泡版（参考用户示例）===== */
+(function(){
+  'use strict';
+  if(typeof document==='undefined'||!document.addEventListener)return;
+  var $=function(s,r){return (r||document).querySelector(s);};
+  var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
+
+  /* ---- 1) 摆摊：按钮无论何时渲染、被谁覆盖过，都点得开 ---- */
+  document.addEventListener('click',function(e){
+    var t=e.target,b=t&&t.closest?t.closest('#u2Stall'):null;
+    if(!b)return;
+    e.preventDefault();
+    if(b.onclick)b.onclick=null;               /* 清掉 3b/2u 的历史绑定，避免重复发 stall_list */
+    if(typeof window.u2StallOpen==='function')window.u2StallOpen();
+    else if(window.toast)window.toast('摆摊模块未就绪，请刷新页面',true);
+  },true);
+
+  /* ---- 2) 私聊：左好友列表 + 右气泡，Enter 发送 / Shift+Enter 换行 ---- */
+  window.QM3D_FRIEND_CUR=null;
+  window.QM3D_FRIEND_Q='';
+  function bubbleHTML(x){
+    var mine=!!x.mine;
+    return '<div class="fr3-row '+(mine?'mine':'him')+'">'+
+      '<div class="fr3-av">'+(mine?'我':'友')+'</div>'+
+      '<div><div class="fr3-nick">'+esc(x.from||(mine?'我':''))+'</div>'+
+      '<div class="fr3-bubble">'+esc(x.text)+'</div></div></div>';
+  }
+  function drawMsgs(cur){
+    var box=$('#fr3Msg');if(!box)return;
+    var arr=(window.chatLog||[]).slice(-40);
+    box.innerHTML=arr.length?arr.map(bubbleHTML).join(''):
+      '<div class="fr3-empty">暂无消息，打个招呼吧</div>';
+    box.scrollTop=box.scrollHeight;
+  }
+  window.openFriends=function(focusId,focusNick){
+    var me=window.me||{},fs=me.friends||[],reqs=window.FRIEND_REQS||[],
+        inbox=me.chatInbox||[],q=window.QM3D_FRIEND_Q||'';
+    var cur=(typeof focusId==='string'&&focusId)?focusId:
+            (window.QM3D_FRIEND_CUR||fs[0]||'');
+    window.QM3D_FRIEND_CUR=cur;
+    var shown=fs.filter(function(f){return !q||String(f).toLowerCase().indexOf(q.toLowerCase())>=0;});
+    var h='<div class="fr3" id="fr3Box"><div class="fr3-l">'+
+      '<div class="fr3-head">仙 友 · '+fs.length+' 位</div>'+
+      '<div class="fr3-search"><input id="fr3Search" placeholder="搜索好友…" value="'+esc(q)+'"></div>'+
+      '<div class="fr3-list">';
+    if(reqs.length){
+      h+='<div class="fr3-group">待处理请求 · '+reqs.length+'</div>';
+      reqs.forEach(function(r){
+        h+='<div class="fr3-item fr3-req"><b>'+esc(r.from_nick||r.from)+'</b> 请求加好友'+
+          '<div><button class="mini" data-fa="'+esc(r.from)+'">同意</button>'+
+          '<button class="mini" data-fr="'+esc(r.from)+'">拒绝</button></div></div>';
+      });
+    }
+    if(inbox.length){
+      h+='<div class="fr3-group">离线留言</div><div class="fr3-item"><div class="fr3-sub">'+
+        inbox.map(function(x){return '【'+esc(x.from_nick||x.from)+'】'+esc(x.text);}).join('　')+
+        '</div><button class="mini" data-fread="1" style="margin-top:4px">清空</button></div>';
+    }
+    if(!fs.length&&!reqs.length)h+='<div class="fr3-empty">还没有好友<br>点其他玩家面板「加好友」发送请求</div>';
+    h+='<div class="fr3-group">好 友 · '+shown.length+'</div>';
+    shown.forEach(function(f){
+      h+='<div class="fr3-item'+(f===cur?' on':'')+'" data-fp="'+esc(f)+'">'+esc(f)+
+        (f===focusId&&focusNick?'<div class="fr3-sub">'+esc(focusNick)+'</div>':'')+'</div>';
+    });
+    h+='</div></div><div class="fr3-r">'+
+      '<div class="fr3-chathead">私 聊 · '+esc(cur||'—')+'</div>'+
+      '<div class="fr3-msg" id="fr3Msg"></div>'+
+      '<div class="fr3-foot"><textarea id="fr3Input" rows="1" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）"></textarea>'+
+      '<button class="mini fr3-send" id="fr3Send" type="button">发送</button></div>'+
+      '<div class="note" style="font-size:9px;margin-top:5px">需互为好友；同格可私聊，空窍有传信/直达类蛊可跨距离</div>'+
+      '</div></div>';
+    if(window.modal)window.modal('好 友 / 私 聊',h);
+    var body=$('#mBody');if(!body)return;
+    drawMsgs(cur);
+    function say(){
+      var inp=$('#fr3Input');if(!inp||!cur)return;
+      var t=(inp.value||'').trim().slice(0,120);if(!t)return;
+      if(window.send)window.send({type:'chat',to:cur,text:t});
+      window.chatLog=window.chatLog||[];
+      window.chatLog.push({from:'我',text:t,mine:true});
+      inp.value='';inp.style.height='auto';
+      drawMsgs(cur);inp.focus();
+    }
+    var sd=$('#fr3Send');if(sd)sd.onclick=say;
+    var ii=$('#fr3Input');
+    if(ii){
+      ii.addEventListener('input',function(){ii.style.height='auto';
+        ii.style.height=Math.min(ii.scrollHeight,90)+'px';});
+      ii.addEventListener('keydown',function(e){
+        if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();say();}});
+    }
+    var sq=$('#fr3Search');if(sq)sq.addEventListener('input',function(){
+      window.QM3D_FRIEND_Q=sq.value;window.openFriends(cur,focusNick);
+      var n=$('#fr3Search');if(n){n.focus();n.setSelectionRange(n.value.length,n.value.length);}});
+    body.querySelectorAll('[data-fp]').forEach(function(b){b.onclick=function(){
+      window.QM3D_FRIEND_CUR=b.getAttribute('data-fp');
+      window.openFriends(b.getAttribute('data-fp'),focusNick);};});
+    body.querySelectorAll('[data-fa]').forEach(function(b){b.onclick=function(){
+      var f=b.getAttribute('data-fa');
+      if(window.send)window.send({type:'friend_accept',from:f});
+      window.FRIEND_REQS=window.FRIEND_REQS.filter(function(r){return r.from!==f;});
+      window.openFriends(cur,focusNick);};});
+    body.querySelectorAll('[data-fr]').forEach(function(b){b.onclick=function(){
+      var f=b.getAttribute('data-fr');
+      if(window.send)window.send({type:'friend_reject',from:f});
+      window.FRIEND_REQS=window.FRIEND_REQS.filter(function(r){return r.from!==f;});
+      window.openFriends(cur,focusNick);};});
+    var rd2=$('[data-fread]');if(rd2)rd2.onclick=function(){
+      if(window.send)window.send({type:'chat_read'});
+      if(window.closeModal)window.closeModal();};
+  };
+
+  /* 小地图收起 → 聊天面板自动上移拉长 */
+  (function(){
+    function sync(){
+      var m=document.getElementById('miniWrap');
+      if(!m)return;
+      var folded=m.classList&&m.classList.contains('collapsed');
+      if(document.body)document.body.classList.toggle('qm-mini-folded',!!folded);
+    }
+    setInterval(sync,400);sync();
+  })();
+})();
+</script>
+
 </body>
 </html>
