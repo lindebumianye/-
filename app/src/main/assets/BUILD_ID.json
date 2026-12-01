@@ -1,0 +1,22 @@
+{
+  "build_id": "3c",
+  "app": "蛊仙传",
+  "server_pkg": "青茅山_v3c.zip",
+  "android_pkg": "安卓_v3c.zip",
+  "required_intents": [
+    "stall_list",
+    "stall_add",
+    "stall_buy",
+    "stall_cancel",
+    "gu_refine",
+    "refine_start",
+    "battle_start",
+    "battle_action",
+    "world_chat",
+    "friend_add",
+    "friend_accept",
+    "friend_reject",
+    "chat"
+  ],
+  "说明": "两端唯一版本戳。服务端启动时自检白名单，登录后下发 type=build；前端比对 QM_BUILD_ID，不一致弹红条。"
+}
