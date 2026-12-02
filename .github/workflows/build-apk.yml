@@ -1,4 +1,4 @@
-name: 蛊仙传 · 安卓联机版 APK（3d 版本契约）
+name: 蛊仙传 · 安卓联机版 APK（3g 版本契约）
 
 on:
   push:
@@ -20,7 +20,7 @@ jobs:
       - name: 检出工程
         uses: actions/checkout@v4
 
-      # 3d：不再假设「仓库根 = Android 工程根」。快照仓库、独立安卓仓库都能出包。
+      # 3g：不再假设「仓库根 = Android 工程根」。快照仓库、独立安卓仓库都能出包。
       - name: 定位 Android 工程根
         id: dir
         run: |
@@ -34,7 +34,7 @@ jobs:
           echo "::error::找不到 Android 工程根（需同时有 gradlew 与 settings.gradle）"
           exit 1
 
-      # 3d：出包前先证明「APK 里的前端 == BUILD_ID.json == gradle 版本」，不一致直接失败。
+      # 3g：出包前先证明「APK 里的前端 == BUILD_ID.json == gradle 版本」，不一致直接失败。
       - name: 版本契约校验
         env:
           D: ${{ steps.dir.outputs.dir }}
@@ -46,7 +46,7 @@ jobs:
           client = os.path.join(d, 'app/src/main/assets/client.html')
           gp = os.path.join(d, 'gradle.properties')
           if not os.path.exists(bidf):
-              sys.exit('::error::缺 BUILD_ID.json —— 安卓包不是 3d')
+              sys.exit('::error::缺 BUILD_ID.json —— 安卓包不是 3g')
           bid = json.load(open(bidf, encoding='utf-8'))['build_id']
           h = open(client, encoding='utf-8').read()
           m = re.search(r"window\.QM_BUILD_ID='([^']+)'", h)

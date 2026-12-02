@@ -1,8 +1,8 @@
 {
-  "build_id": "3d",
+  "build_id": "3g",
   "app": "蛊仙传",
-  "server_pkg": "青茅山_v3d.zip",
-  "android_pkg": "安卓_v3d.zip",
+  "server_pkg": "青茅山_v3g.zip",
+  "android_pkg": "安卓_v3g.zip",
   "required_intents": [
     "stall_list",
     "stall_add",
@@ -18,5 +18,5 @@
     "friend_reject",
     "chat"
   ],
-  "说明": "两端唯一版本戳。服务端启动自检白名单，登录后下发 type=build；前端比对 QM_BUILD_ID。3d 修复 DOM 骨架 / 样式覆盖 / 摆摊上架 / 私聊气泡。"
+  "说明": "3g：原生化（去 tap 高亮/锁视口/:active 即时反馈/全局 Loading）+ 按标注图重排顶部条、地图铺满增格、tilebar 截断、小地图长方形与聊天连体、空窍恢复显示。"
 }
