@@ -2172,7 +2172,7 @@ window.ST = { open:open, update:update, close:close, isOpen:isOpen, version:'2x'
 </style>
 <script id="qmBuildJs">
 /* ===== 阶段3c：两端版本契约（只提示，不阻断游戏）===== */
-window.QM_BUILD_ID='3j';
+window.QM_BUILD_ID='3l';
 window.QM_BUILD_SEEN=false;
 function qmBuildBar(){var b=document.getElementById('qmBuildBar');
   if(!b){b=document.createElement('div');b.id='qmBuildBar';
@@ -3571,6 +3571,120 @@ body.qm-mobile .jd-cell{max-height:40px}
 }
 </style>
 
+
+<style id="qm3kCss">
+/* ============ 阶段3k ============ */
+/* 1) 图鉴详情 / 单位详情浮到最上方：2z 横屏层把 #modal 抬到 200，
+      .ov-mask 仍是 90，导致详情被图鉴面板盖住。 */
+#cxDetail,#btUnit{z-index:12400 !important}
+#cxDetail.qm3k-top,#btUnit.qm3k-top{z-index:12400 !important}
+
+/* 2) 图鉴检索框：与页签同一行、右侧对齐；蛊虫 / 材料共用一个位置 */
+.cx-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px}
+.cx-top .tabs{margin:0;flex:1 1 auto;min-width:0}
+.cx-search{flex:0 0 auto;display:flex;align-items:center;gap:5px;
+  border:1px solid var(--line);background:#0a0e11;border-radius:6px;padding:2px 6px}
+.cx-search .lb{font-size:9px;color:var(--dim);white-space:nowrap}
+.cx-search input{width:150px;max-width:34vw;font-size:10px;color:var(--ink);
+  background:transparent;border:0;outline:none;font-family:inherit}
+.cx-search input::placeholder{color:#5c7086}
+.cx-search:focus-within{border-color:var(--gold)}
+
+/* 3) 玉盘「选择合炼目标」自定义浮层（替代系统原生 select 弹窗） */
+.jd-pick{font-size:9px !important;padding:3px 10px !important;
+  border-color:var(--gold) !important;color:var(--gold) !important;background:#1b1f1e !important}
+.jdp-mask{position:fixed;inset:0;z-index:12450;background:rgba(4,7,9,.86);
+  display:flex;align-items:center;justify-content:center;padding:10px}
+.jdp-box{width:min(760px,96vw);max-height:min(78vh,520px);display:flex;flex-direction:column;
+  background:linear-gradient(180deg,#121a18,#0a0f11);border:1px solid var(--gold);
+  border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.7);overflow:hidden}
+.jdp-head{display:flex;align-items:center;gap:10px;padding:8px 12px;
+  border-bottom:1px solid var(--line);flex:0 0 auto}
+.jdp-head b{font-size:12px;color:var(--gold);letter-spacing:2px;white-space:nowrap}
+.jdp-count{flex:1;font-size:9px;color:var(--dim);min-width:0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jdp-head .mini{font-size:9px !important;padding:3px 10px !important}
+.jdp-search{padding:6px 12px;border-bottom:1px solid var(--line-soft);flex:0 0 auto}
+.jdp-search input{width:100%;font-size:10px;padding:5px 9px;color:var(--ink);
+  background:#0a0e11;border:1px solid var(--line);border-radius:6px;outline:none;font-family:inherit}
+.jdp-search input:focus{border-color:var(--gold)}
+.jdp-list{flex:1;overflow-y:auto;padding:4px 10px 10px;
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;align-content:start;
+  scrollbar-width:thin;scrollbar-color:#24384a transparent}
+.jdp-z{grid-column:1/-1;font-size:9px;color:var(--gold);letter-spacing:2px;
+  border-bottom:1px dashed #24384a;padding:5px 2px 3px;margin-top:3px}
+.jdp-item{display:flex;flex-direction:column;gap:2px;padding:5px 8px;border-radius:6px;
+  border:1px solid var(--line);background:#10161a;cursor:pointer;min-width:0}
+.jdp-item:hover{border-color:var(--gold);background:#20241d}
+.jdp-item.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.jdp-item:active{transform:scale(.97)}
+.jdp-l{font-size:10px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jdp-l b{color:var(--gold);font-weight:600}
+.jdp-r{font-size:8px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jdp-r b{color:#e8d9a8;font-weight:500}
+.jdp-empty{grid-column:1/-1;text-align:center;padding:24px;font-size:10px;color:var(--dim)}
+
+/* 4) 战斗组合：本次释放顺序提示 */
+#seq.bt-combo{color:var(--gold) !important}
+
+body.qm-mobile .jdp-box{width:96vw;max-height:82vh}
+body.qm-mobile .jdp-head b{font-size:11px}
+body.qm-mobile .jdp-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (orientation:landscape) and (min-aspect-ratio: 2/1){
+  .jdp-box{width:min(720px,96vw);max-height:80vh}
+  .jdp-head{padding:6px 10px}
+  .jdp-item{padding:4px 7px}
+  .cx-search input{width:130px;font-size:9px}
+}
+</style>
+
+
+<style id="qm3lCss">
+/* ============ 阶段3l：默认地址锁定 / 悬赏榜按转数分辑 ============ */
+/* 1) 登录页：地址默认锁定，手动解锁后才可编辑 */
+#url[readonly]{color:#9aa6ad !important;background:#0d1216 !important;
+  border-color:#2a3439 !important;cursor:default;user-select:text}
+#qm3lUrlToggle{display:block;width:100%;margin:4px 0 7px;font-size:10px !important;
+  padding:4px 8px !important;border-color:#4a5a52 !important;color:var(--gold) !important}
+#qm3lUrlToggle.on{border-color:var(--gold) !important;background:#26301f !important}
+#qm3lUrlReset{display:block;width:100%;margin:0 0 6px;font-size:9px !important;padding:3px 8px !important}
+#qm3lUrlReset[disabled]{opacity:.35;cursor:not-allowed}
+#qm3lUrlTip{font-size:9px;color:var(--dim);margin:3px 0 6px}
+#qm3lUrlTip b{color:var(--gold);font-weight:500}
+
+/* 2) 悬赏榜：两列卡片塞满 20:9，字段按设计稿填齐 */
+.b3l-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:8px 0 4px}
+.b3l-card{display:flex;flex-direction:column;gap:3px;padding:7px 9px;
+  border:1px solid var(--line);border-radius:7px;background:linear-gradient(180deg,#12191b,#0c1114);
+  max-height:212px;overflow:auto;scrollbar-width:thin}
+.b3l-card.b3l-new{border-color:rgba(185,154,91,.55);
+  background:linear-gradient(180deg,#161a15,#0c1114)}
+.b3l-card .n{font-size:11px;color:var(--gold);font-weight:700;letter-spacing:.5px;
+  display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.b3l-badge{flex:0 0 auto;font-size:8px;padding:1px 5px;border-radius:4px;
+  border:1px solid #3a423d;color:var(--dim);letter-spacing:0;font-weight:400}
+.b3l-badge.z2{border-color:var(--gold);color:var(--gold)}
+.b3l-badge.d4{border-color:#b06a5a;color:#e4a89c}
+.b3l-badge.d3{border-color:#7f9a78;color:#a8c9b2}
+.b3l-card .d{font-size:9px;color:var(--dim);line-height:1.45;word-break:break-all}
+.b3l-txt{font-size:9px;color:#c9d2c8;line-height:1.5;
+  border-left:2px solid #2f3a33;padding-left:6px;margin:2px 0}
+.b3l-reward{font-size:9px;color:#e8d9a8;border-top:1px dashed #2f3a33;padding-top:4px;margin-top:2px}
+.b3l-reward b{color:var(--gold)}
+.b3l-card .p{margin-top:auto;padding-top:4px}
+.b3l-card .p .mini{font-size:9px !important;padding:3px 10px !important}
+.b3l-head{font-size:10px;color:var(--gold);letter-spacing:1px;
+  border-bottom:1px solid var(--line);padding-bottom:5px;margin-bottom:4px}
+.b3l-own{border:1px solid #3a423d;border-radius:7px;padding:8px 10px;margin:6px 0;
+  font-size:10px;line-height:1.7;background:#0f1517}
+
+body.qm-mobile .b3l-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (orientation:landscape) and (min-aspect-ratio: 2/1){
+  .b3l-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .b3l-card{max-height:206px;padding:6px 8px}
+}
+</style>
+
 </head>
 <body>
 <!-- 阶段3g：原生化全局 Loading（启动屏 / 连接中转圈，网络慢时不像死机） -->
@@ -3591,38 +3705,12 @@ body.qm-mobile .jd-cell{max-height:40px}
   <h2>账号审核登录</h2>
   <div class="kv" style="margin-bottom:9px">首次登录会创建 <b>待审核</b> 账号，需管理员执行
     <code>node server/admin.js approve &lt;account_id&gt;</code> 放行；放行后重连即可进入。</div>
-  <!-- 阶段2z：地址在 App 内可随意修改；BuildConfig 只作首次默认，本地保存优先 -->
-  <label class="lb">服务器地址（可修改，自动保存）</label>
-  <input id="url" style="width:100%" value="wss://qingmao.example.com"
-         placeholder="ws://192.168.x.x:8787 或 wss://域名">
-  <div class="kv" id="qmServerTip" style="margin:4px 0 6px">服务器：内置默认值</div>
-  <button class="mini" id="qmUrlReset" type="button" style="margin:0 0 6px">恢复内置地址</button>
-  <script>
-  (function(){
-    var KEY='qm_server_url';
-    var el=document.getElementById('url'), app=window.QMApp;
-    var built=(app&&app.getServerUrl&&app.getServerUrl())||el.value;
-    var saved=''; try{saved=localStorage.getItem(KEY)||'';}catch(e){}
-    el.value=(saved.trim()||built||'').trim();
-    function persist(){try{localStorage.setItem(KEY, el.value.trim());}catch(e){}}
-    function show(){
-      var tip=document.getElementById('qmServerTip');
-      var placeholder=/\bIP\b|example\.com|yourdomain|qingmao\.example/i.test(el.value);
-      if(tip)tip.textContent='服务器：当前 '+el.value+'　·　客户端 '
-        +((app&&app.getAppVersion&&app.getAppVersion())||'')
-        +'　·　改动即时保存，重开 App 仍生效'
-        +(placeholder?'　·　⚠ 这看起来是占位地址，请改成真实 IP 或域名':'');
-    }
-    el.addEventListener('input',function(){persist();show();});
-    el.addEventListener('change',function(){persist();show();});
-    // 捕获阶段先存一次：手机输入法未失焦就点「连接并登录」也不会丢改动
-    var go=document.getElementById('connect');
-    if(go)go.addEventListener('click',function(){persist();show();},true);
-    var reset=document.getElementById('qmUrlReset');
-    if(reset)reset.onclick=function(){el.value=built;persist();show();};
-    show();
-  })();
-  </script>
+  <!-- 阶段3l：默认服务器地址写死并锁定，解锁按钮与提示由 qm3lJs 注入 -->
+  <label class="lb">服务器地址（默认锁定）</label>
+  <input id="url" style="width:100%" value="ws://lindeyuming.dns.army:8787"
+         placeholder="ws://lindeyuming.dns.army:8787">
+  <div class="kv" id="qm3lUrlTip" style="margin:4px 0 6px">服务器：内置默认值</div>
+  <button class="mini" id="qm3lUrlReset" type="button" style="margin:0 0 6px">恢复内置地址</button>
   <label class="lb">account_id</label><input id="aid" style="width:100%" placeholder="自定义账号 id，如 player1">
   <label class="lb">邀请码</label><input id="code" style="width:100%" value="QINGMAO-2026">
   <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:6px;margin-top:8px">
@@ -3792,7 +3880,7 @@ try{
     get:function(){return chatLog;}, set:function(v){chatLog=v;}});
 }catch(e){ console.warn('[3e] 桥接失败：'+e.message); }
 
-let codexSel={zhuan:[],schools:[]},codexCats=[],codexQ='',codexKind='蛊虫', tradeState=null, bagOpen=false, qiaoReopen=false, confirmText='';
+let codexSel={zhuan:[],schools:[]},codexCats=[],codexQ='',codexQGu='',codexKind='蛊虫', tradeState=null, bagOpen=false, qiaoReopen=false, confirmText='';
 function eid(){ return 'e'+(++ev)+'-'+Date.now().toString(36); }
 function send(o){ if(!sock||sock.readyState!==1){toast('未连接');return;} sock.send(JSON.stringify(Object.assign({event_id:eid()},o))); }
 function toast(s,warn,ms){const t=$('#toast');t.textContent=s;t.className=warn?'warn':'';t.style.display='block';clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',ms||1800);}
@@ -4302,32 +4390,61 @@ function renderSpar(){
 // ---- 悬赏 / 功绩商店 ----
 // ===== 阶段2p：悬赏榜（任务池按发榜寨 + 游戏月刷新；接取后寨内空地刷委托事件） =====
 function openBounty(){
-  const B=board||{items:[],refresh:'',faction:'',total:0}, T=me.task;
-  let h='<div class="tnote" style="margin-top:0">'+esc2f(B.refresh||'榜上换了新纸，浆糊还没干。')+'</div>';
-  h+='<div class="kv">'+(T
-    ? esc2f(T.faction)+' 发榜 · <b>'+esc2f(T.name)+'</b> · 剩余 '+Number(T.remain).toFixed(1)+
-      ' 游戏天 · '+(T.done?'已完成，待提交':'进行中')+
+  const B=window.QM3L_BOARD_OVERRIDE||board||{items:[],refresh:'',faction:'',total:0,items:[]}, T=me.task;
+  const z=Number(B.转数档||(me&&me.zhuan)||1), items=B.items||[];
+  let h='<div class="b3l-head">'+esc2f(z)+' 转榜 · '+esc2f(B.faction||world.currentFaction||'')+
+    ' · 本月 '+items.length+' 张（第二辑按转数分辑 '+(B.第二辑数||0)+
+    ' / 第一辑 '+(B.第一辑数||0)+'）· 库内共 '+(B.total||0)+' 张</div>';
+  h+='<div class="tnote" style="margin-top:0">'+esc2f(B.refresh||'榜上换了新纸，浆糊还没干。')+'</div>';
+  if(T){
+    h+='<div class="b3l-own">'+esc2f(T.faction)+' 发榜 · <b>'+esc2f(T.name)+'</b> · 剩余 '+
+      Number(T.remain).toFixed(1)+' 游戏天 · '+(T.done?'已完成，待提交':'进行中')+
+      (T.辑==='第二辑'?('　'+esc2f(T.难度档||'')+' / '+esc2f(T.转数档||'')+' 转榜'):'')+
+      (T.提交物&&T.提交物.length?('<br>提交物：'+T.提交物.map(x=>esc2f(x.名称)+'×'+x.数量+
+        (x.需已炼化?'(已炼化)':'')).join('、')):'')+
+      (T.reward?('<br>奖励：元石 <b>'+esc2f(T.reward.元石)+'</b>'+
+        (T.reward.配方?' · 配方 '+esc2f(T.reward.配方):'')):'')+
       (T.event?('<br>委托事件：寨内空地 r'+T.event.r+'c'+T.event.c+'（'+esc2f(T.event.tile)+'）· '+
-        (T.event.done?'已打完':'走过去触发战斗，打赢就算完成，回来交差')):'')
-    : '当前无任务 · 本寨共 '+(B.total||0)+' 张委托，本月榜上 '+(B.items||[]).length+' 张')+'</div>';
+        (T.event.done?'已打完':'走过去触发战斗，打赢就算完成，回来交差')):'')+'</div>';
+  }
   if(T&&T.done){
     h+='<div class="kv" style="color:#a8c9b2">'+esc2f(T.完成文本||'辛苦。')+'</div>';
     h+='<button class="btn" id="bSubmit" style="margin-top:8px">提交并领取奖励</button>';
   }
   if(!T){
-    (B.items||[]).forEach(x=>{
-      h+='<div class="bcard"><div class="n">'+esc2f(x.委托名)+'</div>'+
-        '<div class="d">'+esc2f(x.发布人)+' · '+esc2f(x.地点)+' · 目标 '+esc2f(x.目标)+'</div>'+
-        '<div class="d">'+esc2f(x.委托文本)+'</div>'+
-        '<div class="d" style="color:#7d8880">适合 '+esc2f(x.适合)+' ｜ '+esc2f(x.合理化)+
-          ' ｜ 战斗 '+esc2f(x.战斗怪)+'</div>'+
-        '<div class="p"><button class="mini" data-tid="'+esc2f(x.id)+'">揭榜接取</button></div></div>';});
-    if(!(B.items||[]).length)
-      h+='<div class="kv">榜空了。执事说：这月的活都接走了，下月五号再来。</div>';
+    h+='<div class="b3l-grid">';
+    items.forEach(x=>{
+      const is2=x.辑==='第二辑';
+      let badge='<span class="b3l-badge'+(is2?' z2':'')+'">'+esc2f(is2?'第二辑':'第一辑')+'</span>';
+      if(is2)badge+='<span class="b3l-badge'+(x.难度档==='D4'?' d4':(x.难度档==='D3'?' d3':''))+'">'+
+        esc2f(x.难度档||'')+'</span>';
+      h+='<div class="bcard b3l-card'+(is2?' b3l-new':'')+'">';
+      h+='<div class="n">'+badge+esc2f(x.委托名)+'</div>';
+      h+='<div class="d">'+esc2f(x.发布人)+' · '+esc2f(x.地点)+'</div>';
+      h+='<div class="d">目标：'+esc2f(x.目标)+'</div>';
+      h+='<div class="b3l-txt">'+esc2f(x.委托文本)+'</div>';
+      if(is2){
+        h+='<div class="d">完成：'+esc2f(x.完成条件)+' ｜ 适合 '+esc2f(x.适合)+'</div>';
+        if(x.提交物&&x.提交物.length)
+          h+='<div class="d">提交：'+x.提交物.map(y=>esc2f(y.名称)+'×'+y.数量+
+            (y.需已炼化?'(炼化)':'')).join('、')+'</div>';
+        h+='<div class="b3l-reward">奖励 元石 <b>'+esc2f(x.奖励元石)+'</b>'+
+          (x.奖励材料&&x.奖励材料.length?' ＋ '+x.奖励材料.map(y=>esc2f(y.名称)+'×'+y.数量).join('＋'):'')+
+          (x.奖励配方?' ＋ 配方 <b>'+esc2f(x.奖励配方)+'</b>（仅解锁）':'')+'</div>';
+        if(x.可轮换)h+='<div class="d">可轮换：'+esc2f(x.可轮换)+'</div>';
+        if(x.难度依据)h+='<div class="d" style="color:#6f7c74">'+esc2f(x.难度依据)+'</div>';
+      }else{
+        h+='<div class="d" style="color:#7d8880">适合 '+esc2f(x.适合)+' ｜ '+esc2f(x.合理化)+
+          ' ｜ 战斗 '+esc2f(x.战斗怪)+'</div>';
+      }
+      h+='<div class="p"><button class="mini" data-tid="'+esc2f(x.id)+'">揭榜接取</button></div></div>';
+    });
+    h+='</div>';
+    if(!items.length)h+='<div class="kv">榜空了。执事说：这月的活都接走了，下月五号再来。</div>';
   }
-  h+='<div class="tnote">打赢只算完成，回发榜寨悬赏榜提交才发奖；超时扣奖励；'+
-     '古月领的不能在白家提交。守夜 / 守护 / 巡查 / 采集一律不做夜晚判定，统一刷一场委托战斗。'+
-     '委托里的敌怪名只作文本，实际战斗怪以工程怪表为准（未挂表地点回退野猪 / 野猪王）。</div>';
+  h+='<div class="tnote">打赢只算完成，回发榜寨悬赏榜提交才发奖（三寨联署任务任一寨均收）；'+
+     '超时扣奖励；古月领的不能在白家提交。第二辑按玩家转数挂摞，提交物需备齐、蛊须已炼化；'+
+     '配方奖励只解锁不直接发蛊。委托战斗统一刷一场，不做夜晚 / 组队 / 采集小游戏判定。</div>';
   modal('悬 赏 榜',h);
   $('#mBody').querySelectorAll('[data-tid]').forEach(b=>b.onclick=()=>{
     send({type:'accept_task',task_id:b.getAttribute('data-tid')});closeModal();});
@@ -4349,13 +4466,28 @@ function openMerit(){
 $('#btnCodex').onclick=openCodex;
 function openCodex(){
   const kinds=(cfg.codexKinds||['蛊虫','材料','机制']);
-  let h='<div class="tabs" id="cxTabs">'+kinds.map(k=>
-    `<button data-k="${k}" class="${codexKind===k?'on':''}">${k} 图 鉴</button>`).join('')+'</div>';
+  const isGu=codexKind==='蛊虫',isMat=codexKind==='材料';
+  let h='<div class="cx-top"><div class="tabs" id="cxTabs">'+kinds.map(k=>
+    `<button data-k="${k}" class="${codexKind===k?'on':''}">${k} 图 鉴</button>`).join('')+'</div>'+
+    '<div class="cx-search" id="cxSearchWrap"><span class="lb">检索</span>'+
+    '<input id="cxQ" type="text" autocomplete="off" placeholder="'+
+    (isGu?'检索蛊虫：名称 / 描述 / 流派':(isMat?'检索材料：名称 / 作用说明':''))+'"></div></div>';
   h+='<div class="filters" id="cxFilters"></div><div class="kv" id="cxStat">载入中…</div><div id="codexGrid"></div>';
   modal('图 鉴',h);
   $('#mBody').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{
     codexKind=b.dataset.k;openCodex();});
-  renderCodexFilters();askCodex();
+  renderCodexFilters();bindCxSearch();askCodex();
+}
+/* 3k：检索框固定在页签行右侧；蛊虫 / 材料各存一份关键词，机制栏隐藏 */
+function bindCxSearch(){
+  const wrap=$('#cxSearchWrap'),q=$('#cxQ');
+  if(!wrap||!q)return;
+  if(codexKind==='机制'){wrap.style.display='none';return;}
+  wrap.style.display='';
+  q.value=codexKind==='蛊虫'?codexQGu:codexQ;
+  q.oninput=e=>{const v=e.target.value;
+    if(codexKind==='蛊虫')codexQGu=v;else codexQ=v;
+    askCodex();};
 }
 function renderCodexFilters(){
   const box=$('#cxFilters');if(!box)return;
@@ -4373,16 +4505,15 @@ function renderCodexFilters(){
       codexSel.schools=e.target.checked?[...new Set([...codexSel.schools,s])]:codexSel.schools.filter(x=>x!==s);askCodex();});
   }else if(codexKind==='材料'){
     const cats=cfg.matCats||[];
+    /* 3k：检索框已移到页签行右侧（bindCxSearch），此处只留分类 */
     box.innerHTML='<div class="grp"><span class="lb">分类：</span>'+cats.map(c=>
-      `<label><input type="checkbox" data-c="${c}" ${codexCats.includes(c)?'checked':''}> ${c}</label>`).join('')+'</div>'+
-      '<div class="grp"><span class="lb">检索：</span><input id="cxQ" type="text" placeholder="名称 / 作用说明" style="width:190px"></div>';
+      `<label><input type="checkbox" data-c="${c}" ${codexCats.includes(c)?'checked':''}> ${c}</label>`).join('')+'</div>';
     box.querySelectorAll('[data-c]').forEach(b=>b.onchange=e=>{const c=e.target.dataset.c;
       codexCats=e.target.checked?[...new Set([...codexCats,c])]:codexCats.filter(x=>x!==c);askCodex();});
-    const q=$('#cxQ');q.value=codexQ;q.oninput=e=>{codexQ=e.target.value;askCodex();};
   }
 }
 function askCodex(){ send({type:'codex_query',kind:codexKind,zhuan:codexSel.zhuan,
-  schools:codexSel.schools,cats:codexCats,q:codexQ}); }
+  schools:codexSel.schools,cats:codexCats,q:codexKind==='蛊虫'?codexQGu:codexQ}); }
 function renderCodex(m){
   if(!$('#modal').classList.contains('on'))return;
   const st=$('#cxStat');if(st){
@@ -4510,16 +4641,17 @@ const gb=$('#guBtns');gb.className='gsk-grid';
     b.setAttribute('data-gu',n);b.setAttribute('data-cost',cost);
     b.innerHTML='<span class="t"><b>'+n+'</b><em>'+cost+'</em></span>'+
       '<span class="d">'+esc2f(btGuDesc(n,sk).slice(0,42))+'</span>';
-    b.onclick=()=>{   // 单选：点自己取消，点别的替换；与普攻 / 调息互斥
+    b.onclick=()=>{   // 3k：蛊虫可与普攻组合；服务端按「先蛊后普攻」结算
       ACT.cast=(ACT.cast===n)?null:n;
-      if(ACT.cast)ACT.attack=false;
-      ACT.rest=false;actSync();};
+      ACT.rest=false;try{ACT.km=null;}catch(e){}
+      actSync();};
     gb.appendChild(b);});
   const cc=document.createElement('button');cc.className='mini';cc.textContent='取消选择';
   cc.onclick=()=>{ACT.cast=null;ACT.attack=true;ACT.rest=false;actSync();};
   gb.appendChild(cc);
   $('#atk').onchange=()=>{ACT.attack=$('#atk').checked;
-    if(ACT.attack){ACT.cast=null;ACT.rest=false;}actSync();};
+    if(ACT.attack){ACT.rest=false;try{ACT.km=null;}catch(e){}}
+    actSync();};   // 3k：勾普攻不再清掉已选蛊
   $('#clearBtn').onclick=cc.onclick;
   $('#restBtn').onclick=()=>{ACT.rest=!ACT.rest;ACT.cast=null;
     if(ACT.rest)ACT.attack=false;actSync();};
@@ -4536,8 +4668,12 @@ function actSync(){
     if(em)em.textContent=on?'已选':(b.getAttribute('data-cost')||'无消耗');});
   const at=$('#atk');if(at){at.checked=ACT.attack;at.disabled=ACT.rest;}
   const rb=$('#restBtn');if(rb)rb.classList.toggle('on',ACT.rest);
-  const sq=$('#seq');if(sq)sq.textContent='本次释放：'+
-    (ACT.rest?'调息':(ACT.cast?ACT.cast:(ACT.attack?'普攻':'—')));
+  const sq=$('#seq');if(sq){
+    let t=ACT.rest?'调息':((ACT.cast&&ACT.attack)?ACT.cast+' → 普攻':
+      (ACT.cast?ACT.cast:(ACT.attack?'普攻':'—')));
+    sq.textContent='本次释放：'+t;   // 3k：组合时明确顺序
+    sq.classList.toggle('bt-combo',t.indexOf('→')>=0);
+  }
 }
 function renderFight(){
   const f=me.fight;
@@ -4562,7 +4698,7 @@ function renderFight(){
   const key=mode+':'+round;
   if(a.getAttribute('data-act')!==key||!$('#goBtn')){
     actPanelBuild(mode,round,{gu:gu,locked:locked,
-      title:'轮到你行动 · <b>一次只能释放 1 只蛊虫或 1 个杀招</b>；选蛊 / 杀招即取消普攻',
+      title:'轮到你行动 · 蛊虫可与普攻组合（<b>先释放蛊虫，再普攻</b>）；杀招 / 调息单独使用',
       go:(seq,attack,rest,km)=>send({type:'battle_action',seq:seq,attack:attack,rest:rest,killmove:km||null})});}
   actSync();
 }
@@ -5861,7 +5997,7 @@ setInterval(function(){
   var KEY='qm_login_3h';
   function rd(){try{return JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){return{}}}
   function wr(o){try{localStorage.setItem(KEY,JSON.stringify(o))}catch(e){}}
-  var s=rd(),IDS=['url','aid','code','nick','gender','birth'];
+  var s=rd(),IDS=['aid','code','nick','gender','birth'];  /* 3l：地址由锁定脚本接管 */
   IDS.forEach(function(id){var e=document.getElementById(id);
     if(e&&typeof s[id]==='string'&&s[id])e.value=s[id];});
   var btn=document.getElementById('connect');
@@ -6300,6 +6436,7 @@ if(typeof window.actSync==='function'){
       if(ACT.rest)txt='调息';
       else if(ACT.km){var k=(me().killmoves||[]).filter(function(x){return x.id===ACT.km;})[0];
         txt='杀招 · '+(k?k.name:ACT.km);}
+      else if(ACT.cast&&ACT.attack)txt=ACT.cast+' → 普攻';
       else txt=ACT.cast?ACT.cast:(ACT.attack?'普攻':'—');
     }catch(e){txt='—';}
     sq.textContent='本次释放：'+txt;
@@ -6659,6 +6796,7 @@ try{
     if(_cm)_cm.apply(this,arguments);
     var mo=document.getElementById('modal');
     if(mo)mo.classList.remove('qm-jade');
+    closeRecipePicker();
   };
 }catch(e){}
 function title(){var e=document.getElementById('mTitle');return e?(e.textContent||''):'';}
@@ -6867,28 +7005,88 @@ function infoHTML(pv){
   h2+='<div class="r"><span>说明</span><b>'+esc(d.说明||'')+'</b></div>';
   return h2+'</div>';
 }
-function recipeOptions(){
-  var h='<option value="">— 选择合炼目标 —</option>';
-  var by={};
-  for(var id in D.配方){var r=D.配方[id];if(!r)continue;var z=r.输出转数||0;(by[z]=by[z]||[]).push(r);}
-  Object.keys(by).sort(function(a,b){return a-b;}).forEach(function(z){
-    h+='<optgroup label="'+z+' 转目标">';
-    by[z].forEach(function(r){
-      h+='<option value="'+esc(r.编号)+'"'+(r.编号===JD.recipeId?' selected':'')+'>'+
-         esc(r.编号+' '+(r.配方名||'')+' → '+(r.输出蛊虫||''))+(r.可合炼?'':' 〔只登记〕')+'</option>';
-    });
-    h+='</optgroup>';
-  });
-  return h;
+/* 3k：可选目标 = 已有蛊方（可合炼 + 转数≥1 + 产物在原型库且可产出）。
+   144 条里过滤掉 48 条「只登记」与 1 条目标不可产出，剩 95 条。 */
+function availableRecipes(){
+  var out=[];
+  for(var id in D.配方){
+    var r=D.配方[id];if(!r||!r.可合炼)continue;
+    if(Number(r.输出转数||0)<1)continue;
+    var pr=D.原型[r.输出蛊虫];if(!pr||pr['可产出']===false)continue;
+    out.push(r);
+  }
+  out.sort(function(a,b){return (Number(a.输出转数||0)-Number(b.输出转数||0))||
+    String(a.编号).localeCompare(String(b.编号));});
+  return out;
 }
+window.qm3kAvailableRecipes=availableRecipes;
+function recipePickerHTML(q){
+  var all=availableRecipes(),list=all,kw=String(q||'').trim().toLowerCase();
+  if(kw)list=list.filter(function(r){
+    return (String(r.编号)+' '+(r.配方名||'')+' '+(r.输出蛊虫||'')+' '+(r.流派||'')).toLowerCase().indexOf(kw)>=0;});
+  var h='<div class="jdp-head"><b>选 择 合 炼 目 标</b>'+
+    '<span class="jdp-count">已有蛊方 '+all.length+' 条 · 筛出 '+list.length+' 条（已隐藏只登记 / 样例 / 不可产出）</span>'+
+    '<button class="mini" id="jdpClose" type="button">关 闭</button></div>'+
+    '<div class="jdp-search"><input id="jdpQ" type="text" placeholder="检索编号 / 配方名 / 产物 / 流派" value="'+esc(q||'')+'"></div>'+
+    '<div class="jdp-list">';
+  var lastZ=null;
+  list.forEach(function(r){
+    var z=Number(r.输出转数||0);
+    if(z!==lastZ){h+='<div class="jdp-z">'+z+' 转目标</div>';lastZ=z;}
+    h+='<div class="jdp-item'+(r.编号===JD.recipeId?' on':'')+'" data-jdp="'+esc(r.编号)+'">'+
+       '<span class="jdp-l"><b>'+esc(r.编号)+'</b> '+esc(r.配方名||'')+'</span>'+
+       '<span class="jdp-r">→ <b>'+esc(r.输出蛊虫||'')+'</b> · '+Math.round(Number(r.成功率||0)*100)+
+       '% · '+(r.游戏日||1)+' 天 · 真元 '+(r.真元成本||0)+
+       ((function(){try{var m=me();var u=(m&&m.unlockedRecipes)||window.QM3L_UNLOCKED||[];
+          return u.indexOf(r.编号)>=0;}catch(e){return false}})()
+          ?' · <b style="color:#a8c9b2">已解锁</b>':'')+'</span></div>';
+  });
+  if(!list.length)h+='<div class="jdp-empty">没有匹配的已有蛊方</div>';
+  return h+'</div>';
+}
+function closeRecipePicker(){
+  var p=document.getElementById('jdpMask');if(p&&p.parentNode)p.parentNode.removeChild(p);
+}
+window.qm3kCloseRecipePicker=closeRecipePicker;
+function openRecipePicker(){
+  closeRecipePicker();
+  var mask=document.createElement('div');mask.id='jdpMask';mask.className='jdp-mask';
+  mask.innerHTML='<div class="jdp-box" id="jdpBox">'+recipePickerHTML('')+'</div>';
+  document.body.appendChild(mask);
+  function bind(){
+    var c=document.getElementById('jdpClose');if(c)c.onclick=closeRecipePicker;
+    var q=document.getElementById('jdpQ');
+    if(q)q.oninput=function(){
+      var v=q.value,box=document.getElementById('jdpBox');
+      if(box){box.innerHTML=recipePickerHTML(v);
+        var n=document.getElementById('jdpQ');
+        if(n){n.focus();try{n.setSelectionRange(n.value.length,n.value.length);}catch(e){} }
+        bind();}
+    };
+    mask.querySelectorAll('[data-jdp]').forEach(function(b){b.onclick=function(){
+      var id=b.getAttribute('data-jdp');
+      JD.recipeId=id;JD.src='配方';closeRecipePicker();render();
+      toast('已选合炼目标 · '+id);
+    };});
+  }
+  bind();
+  mask.onclick=function(e){if(e.target===mask)closeRecipePicker();};
+  var q0=document.getElementById('jdpQ');if(q0)q0.focus();
+}
+window.qm3kOpenRecipePicker=openRecipePicker;
 function render(){
+  if(JD.recipeId&&!availableRecipes().some(function(r){return r.编号===JD.recipeId;}))JD.recipeId='';
   var pv=preview(),m=me(),jobs=m.craftJobs||[];
   var h='<div class="qm-jade" style="display:contents">';
   h+='<div class="jd-tabs">'+
      '<button class="mini'+(JD.mode==='create'?' on':'')+'" data-jdmode="create">自创蛊 · 投料自动匹配</button>'+
      '<button class="mini'+(JD.mode==='refine'?' on':'')+'" data-jdmode="refine">合 炼 · 指定目标双通道</button>'+
      '<span class="jd-sp"></span>';
-  if(JD.mode==='refine')h+='<select class="jd-sel" id="jdRecipe">'+recipeOptions()+'</select>';
+  if(JD.mode==='refine'){
+    var cur=recipe(JD.recipeId);
+    h+='<button class="mini jd-pick" id="jdPickRecipe" type="button">'+
+       (cur?esc(String(cur.编号+' · '+(cur.配方名||cur.输出蛊虫)).slice(0,24)):'选 择 合 炼 目 标 ▾')+'</button>';
+  }
   else h+='<span class="jd-cost">自创蛊：1 游戏天 · 真元 80 · 元石 20</span>';
   h+='</div><div class="jd-main"><div class="jd-left">'+discHTML(pv)+'</div><div class="jd-right">'+
      '<div class="jd-src">'+
@@ -6919,7 +7117,7 @@ function render(){
     JD.src=b.getAttribute('data-jdsrc');render();};});
   body.querySelectorAll('[data-jdadd]').forEach(function(b){b.onclick=function(){add(b.getAttribute('data-jdadd'));};});
   body.querySelectorAll('[data-jddel]').forEach(function(b){b.onclick=function(){del(b.getAttribute('data-jddel'));};});
-  var sel=$('#jdRecipe');if(sel)sel.onchange=function(){JD.recipeId=sel.value;JD.src='配方';render();};
+  var pk=$('#jdPickRecipe');if(pk)pk.onclick=openRecipePicker;
   var cl=$('#jdClear');if(cl)cl.onclick=function(){JD.items={};render();};
   var ok=$('#jdOneKey');
   if(ok)ok.onclick=function(){
@@ -6949,7 +7147,7 @@ function render(){
   }
   if(JD.note){toast(JD.note);JD.note='';}
 }
-window.qm3jCraftOpen=function(){JD.items={};JD.note='';syncCustomGu();render();};
+window.qm3jCraftOpen=function(){closeRecipePicker();JD.items={};JD.note='';syncCustomGu();render();};
 window.qm3jCraftRender=function(){
   var t=title();
   if(t.indexOf('玉 盘')>=0&&t.indexOf('结 果')<0)render();  /* 结果弹窗不被重绘 */
@@ -6976,6 +7174,154 @@ function showResult(r){
 }
 window.qm3jCraftShowResult=showResult;
 setInterval(function(){ var m=me(); showResult(m&&m.lastCraftResult); },600);
+})();
+</script>
+
+<script id="qm3kJs">
+/* ===== 阶段3k：运行时兜底与自检探针 =====
+   主改造写在四份 client.html 的主脚本里（图鉴检索 / 战斗组合）与 qm3jJs（目标浮层），
+   这里只负责：Esc 关闭、详情层级双保险、组合提示着色、给 20:9 自检提供指标。 */
+(function(){
+'use strict';
+if(typeof document==='undefined')return;
+window.QM3K_READY=1;
+
+/* Esc：优先收掉玉盘目标浮层，其次图鉴详情 / 单位详情 */
+document.addEventListener('keydown',function(e){
+  if(!e||e.key!=='Escape')return;
+  if(window.qm3kCloseRecipePicker&&document.getElementById('jdpMask')){
+    window.qm3kCloseRecipePicker();return;
+  }
+  var a=document.getElementById('cxDetail'),b=document.getElementById('btUnit');
+  if(a&&!a.hidden)a.hidden=true;
+  if(b&&!b.hidden)b.hidden=true;
+},true);
+
+/* 图鉴详情层级由 3k 样式层直接钉到 12400（!important）。
+   这里只做一次轻量兜底，不用 MutationObserver 监听 class，避免回调自触发。 */
+try{
+  var _cd=document.getElementById('cxDetail');
+  if(_cd)_cd.classList.add('qm3k-top');
+}catch(e){}
+
+/* 「本次释放：蛊 → 普攻」高亮 */
+setInterval(function(){
+  var s=document.getElementById('seq');if(!s)return;
+  s.classList.toggle('bt-combo',String(s.textContent||'').indexOf('→')>=0);
+},320);
+
+/* 自检探针（预览 / 协议脚本读它，不参与任何裁决） */
+window.QM3K_INFO=function(){
+  var tabs=document.querySelector('#cxTabs'),
+      on=tabs?tabs.querySelector('button.on'):null,
+      q=document.getElementById('cxQ'),
+      d=document.getElementById('cxDetail'),
+      seq=document.getElementById('seq'),
+      pick=document.getElementById('jdpMask'),
+      avail=window.qm3kAvailableRecipes?window.qm3kAvailableRecipes():[];
+  return {
+    ready:1, build:window.QM_BUILD_ID||'',
+    codexKind:on?(on.getAttribute('data-k')||''):'',
+    searchBox:!!q,
+    searchPlaceholder:q?(q.getAttribute('placeholder')||''):'',
+    searchValue:q?q.value:'',
+    filtersHaveSearch:(function(){var f=document.getElementById('cxFilters');return !!(f&&f.querySelector('#cxQ'));})(),
+    detailZ:d?getComputedStyle(d).zIndex:'',
+    detailHidden:d?d.hidden:null,
+    detailTop:d?d.classList.contains('qm3k-top'):false,
+    pickerOpen:!!pick,
+    pickerItems:pick?pick.querySelectorAll('[data-jdp]').length:0,
+    pickerCountText:(function(){var x=document.querySelector('.jdp-count');return x?(x.textContent||''):'';})(),
+    availableRecipes:avail.length,
+    comboText:seq?(seq.textContent||''):'',
+    comboHighlight:seq?seq.classList.contains('bt-combo'):false
+  };
+};
+})();
+</script>
+
+<script id="qm3lJs">
+/* ===== 阶段3l：默认服务器地址锁定 =====
+   默认写死 ws://lindeyuming.dns.army:8787，输入框只读、不可随意更改；
+   点「解锁地址」后才允许编辑并自动保存，再点「锁定地址」回到默认。
+   解锁状态与自定义地址分别存 localStorage，重开 App 仍保持。
+   注意：不再让旧的登录记忆 / 旧的 qm_server_url 覆盖默认地址。 */
+(function(){
+'use strict';
+if(typeof document==='undefined')return;
+window.QM3L_READY=1;
+var DEF='ws://lindeyuming.dns.army:8787';
+var K_LOCK='qm3l_url_unlocked',K_CUSTOM='qm3l_url_custom';
+function get(k){try{return localStorage.getItem(k)||''}catch(e){return''}}
+function set(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function rm(k){try{localStorage.removeItem(k)}catch(e){}}
+
+var el=document.getElementById('url');
+if(!el)return;
+var unlocked=get(K_LOCK)==='1';
+var custom=get(K_CUSTOM).trim();
+
+var toggle=document.getElementById('qm3lUrlToggle');
+if(!toggle){
+  toggle=document.createElement('button');
+  toggle.type='button';toggle.id='qm3lUrlToggle';toggle.className='mini';
+  if(el.parentNode)el.parentNode.insertBefore(toggle,el.nextSibling);
+}
+var reset=document.getElementById('qmUrlReset')||document.getElementById('qm3lUrlReset');
+if(reset)reset.id='qm3lUrlReset';
+else{
+  reset=document.createElement('button');
+  reset.type='button';reset.id='qm3lUrlReset';reset.className='mini';
+  if(toggle.parentNode)toggle.parentNode.insertBefore(reset,toggle.nextSibling);
+}
+var tip=document.getElementById('qmServerTip')||document.getElementById('qm3lUrlTip');
+if(tip)tip.id='qm3lUrlTip';
+else{
+  tip=document.createElement('div');tip.id='qm3lUrlTip';
+  if(reset.parentNode)reset.parentNode.insertBefore(tip,reset.nextSibling);
+}
+reset.textContent='恢复内置地址';
+
+function apply(){
+  el.readOnly=!unlocked;
+  if(unlocked)el.removeAttribute('readonly');else el.setAttribute('readonly','readonly');
+  el.value=unlocked?(custom||DEF):DEF;
+  el.setAttribute('placeholder',DEF);
+  toggle.textContent=unlocked?'锁 定 地 址':'解 锁 地 址';
+  toggle.classList.toggle('on',unlocked);
+  reset.disabled=!unlocked;
+  tip.innerHTML=unlocked
+    ? '地址已解锁 · 当前 <b>'+String(el.value).replace(/</g,'&lt;')+'</b> · 改动即时保存'
+    : '默认服务器 <b>'+DEF+'</b> · 已锁定，点上方按钮可手动开启修改';
+}
+function persist(){
+  if(!unlocked)return;
+  custom=el.value.trim();
+  if(custom===DEF||!custom)rm(K_CUSTOM);else set(K_CUSTOM,custom);
+  tip.innerHTML='地址已解锁 · 当前 <b>'+String(el.value).replace(/</g,'&lt;')+'</b> · 改动即时保存';
+}
+el.addEventListener('input',persist);
+el.addEventListener('change',persist);
+var go=document.getElementById('connect');
+if(go)go.addEventListener('click',persist,true);
+toggle.onclick=function(){
+  unlocked=!unlocked;
+  if(unlocked){set(K_LOCK,'1');apply();try{el.focus();el.setSelectionRange(el.value.length,el.value.length);}catch(e){}}
+  else{set(K_LOCK,'0');rm(K_CUSTOM);custom='';apply();}
+};
+reset.onclick=function(){
+  if(!unlocked)return;
+  el.value=DEF;rm(K_CUSTOM);custom='';persist();apply();
+};
+apply();
+
+/* 自检探针 */
+window.QM3L_INFO=function(){
+  return {ready:1,build:window.QM_BUILD_ID||'',
+    def:DEF,value:el.value,readonly:el.readOnly,
+    unlocked:unlocked,toggle:toggle?toggle.textContent:'',
+    tip:tip?tip.textContent:'',resetDisabled:reset?reset.disabled:null};
+};
 })();
 </script>
 

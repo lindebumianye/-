@@ -1,8 +1,9 @@
 {
-  "build_id": "3j",
+  "build_id": "3l",
   "app": "蛊仙传",
-  "server_pkg": "青茅山_v3j.zip",
-  "android_pkg": "安卓_v3j.zip",
+  "server_pkg": "青茅山_v3l.zip",
+  "android_pkg": "安卓_v3l.zip",
+  "default_ws": "ws://lindeyuming.dns.army:8787",
   "required_intents": [
     "stall_list",
     "stall_add",
@@ -21,7 +22,9 @@
     "killmove_deduce_start",
     "killmove_name",
     "killmove_delete",
-    "gu_craft"
+    "gu_craft",
+    "accept_task",
+    "submit_task"
   ],
-  "说明": "3j：空窍主入口「合炼」玉盘 / 接 3c-3 自创蛊算法 / 自创蛊与合炼双通道联动 / 产物可回炉·入空窍·战斗。"
+  "说明": "3l：默认服务器地址写死并锁定（可手动解锁）/ 悬赏第二辑 30 条按转数分辑挂榜 / 奖励按阶梯发放 / 配方仅解锁 / 第一辑并列不覆盖。含 IPv6 双栈与 3k 全部改动。"
 }
