@@ -529,6 +529,33 @@ input:focus{border-color:var(--gold)}
   #fightCard.on{grid-template-columns:1fr 1fr}
   #tilebar{bottom:0;padding:3px 6px;font-size:10px}
 }
+@media (orientation:landscape) and (min-aspect-ratio: 2/1){
+  body{padding-top:2px}
+  h1{font-size:14px;margin:0 0 2px}
+  #status{font-size:10px;margin-bottom:2px}
+  #world>.card:first-child{position:fixed;top:2px;left:150px;right:8px;z-index:22;
+    padding:2px 8px;margin:0;min-height:26px;display:flex;align-items:center;gap:8px;
+    background:rgba(20,24,22,.94);border:1px solid var(--line)}
+  #world>.card:first-child #clock{order:3;margin-left:auto;font-size:12px}
+  #world>.card:first-child .tag{font-size:9px}
+  #world>.card:first-child #worldStat{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #world>.card:first-child #fast{display:none}
+  #world .g3{margin-top:-2px;grid-template-columns:minmax(150px,19%) 1fr minmax(170px,20%);gap:6px}
+  #world .g3>.card{padding:5px 6px}
+  #world .g3>.card:first-child h2{font-size:11px;margin:0 0 3px}
+  #panel{font-size:10px;line-height:1.3}
+  #panel .kv,#panel div{line-height:1.3}
+  .qiao{transform:scale(.68);transform-origin:center top;margin-bottom:-26px}
+  #qiaoCap{font-size:9px}
+  #world .g3>.card:first-child .mini{font-size:9px;padding:2px 5px;margin:1px}
+  #chatCard{position:fixed;right:6px;top:27%;bottom:6px;width:20%;z-index:20;
+    padding:6px;background:#14181b;border:1px solid var(--line);border-radius:8px}
+  #miniWrap{top:30px;right:6px;z-index:30}
+  #mapGrid .tile{aspect-ratio:1.9/1;font-size:8px}
+  #fightCard.on{grid-template-columns:1fr 1fr}
+  #tilebar{bottom:0;padding:3px 6px;font-size:10px}
+}
+
 </style>
 
 <style id="st2xCss">
@@ -1714,7 +1741,7 @@ window.ST = { open:open, update:update, close:close, isOpen:isOpen, version:'2x'
 </style>
 <script id="qmBuildJs">
 /* ===== 阶段3c：两端版本契约（只提示，不阻断游戏）===== */
-window.QM_BUILD_ID='3g';
+window.QM_BUILD_ID='3h';
 window.QM_BUILD_SEEN=false;
 function qmBuildBar(){var b=document.getElementById('qmBuildBar');
   if(!b){b=document.createElement('div');b.id='qmBuildBar';
@@ -1871,6 +1898,40 @@ window.qmBuildCheck=function(m){
   #fightCard.on{grid-template-columns:1fr 1fr !important}
   #tilebar{bottom:0;padding:3px 6px;font-size:9px}
 }
+@media (orientation:landscape) and (min-aspect-ratio: 2/1){
+  body{padding-top:2px !important}
+  h1{font-size:13px !important;margin:0 0 2px !important}
+  #status{font-size:9px;margin-bottom:2px}
+  #world>.card:first-child,#vWorld>.card:first-child{
+    position:fixed !important;top:2px !important;left:150px !important;right:6px !important;
+    z-index:40;height:26px;min-height:26px;padding:2px 8px !important;margin:0 !important;
+    display:flex !important;align-items:center;gap:8px;
+    background:rgba(20,24,22,.96);border:1px solid var(--line)}
+  #world>.card:first-child #clock,#vWorld>.card:first-child #clock{order:3;margin-left:auto;font-size:12px}
+  #world>.card:first-child .tag{font-size:9px}
+  #world>.card:first-child #worldStat,#vWorld>.card:first-child #worldStat{
+    font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #world>.card:first-child #fast,#vWorld>.card:first-child #fast{display:none}
+  #world .g3,#vWorld .g3{
+    grid-template-columns:minmax(140px,17%) 1fr !important;
+    gap:6px;padding-right:21% !important;margin-top:30px !important}
+  #world .g3>.card,#vWorld .g3>.card{padding:5px 6px;margin-bottom:4px}
+  #playerCard{max-height:calc(100vh - 44px);overflow:hidden}
+  #panel{font-size:9px !important;line-height:1.28 !important;max-height:148px;overflow:auto}
+  #panel .kv,#panel div{line-height:1.28}
+  .qiao{transform:scale(.62);transform-origin:center top;margin-bottom:-24px}
+  #qiaoCap{font-size:9px}
+  #playerCard .mini{font-size:9px;padding:2px 5px;margin:1px}
+  /* 小地图固定右上；聊天面板固定其下方，绝不重叠 */
+  #miniWrap{position:fixed !important;top:32px !important;right:6px !important;
+    width:190px !important;z-index:45}
+  #chatCard{position:fixed !important;right:6px !important;top:242px !important;
+    bottom:6px !important;width:20% !important;z-index:35;
+    padding:6px !important;background:#14181b;border:1px solid var(--line);border-radius:8px}
+  #fightCard.on{grid-template-columns:1fr 1fr !important}
+  #tilebar{bottom:0;padding:3px 6px;font-size:9px}
+}
+
 
 /* 收起小地图后，聊天面板上移拉长（蓝框位不再被小地图挤短） */
 body.qm-mini-folded #chatCard{top:64px !important}
@@ -2033,6 +2094,117 @@ body.qm-mini-folded #chatCard{top:64px !important}
   .st-bagsearch input{font-size:10px !important}
   .st-modal-foot .st-btn{font-size:10px !important}
 }
+@media (orientation:landscape) and (min-aspect-ratio: 2/1){
+  /* 小地图：canvas 内部仍 176×176 画 22×22，显示缩到 116×116 */
+  #miniWrap{position:fixed !important;top:30px !important;right:6px !important;
+    width:124px !important;min-width:0 !important;padding:3px !important;z-index:30 !important}
+  #miniMap{width:116px !important;height:116px !important;display:block}
+  #miniHead{margin:0 0 2px !important}
+  #miniHead .mm-title{font-size:9px !important}
+  #miniFold{font-size:8px !important;padding:1px 3px !important}
+  #miniLabel{font-size:8px !important;margin-top:2px !important;line-height:1.2}
+  #miniWrap.collapsed{min-width:0 !important;width:64px !important}
+  #miniWrap.collapsed #miniMap,#miniWrap.collapsed #miniLabel{display:none !important}
+
+  /* 聊天面板：小地图下方，从 176 拉到 354，长度 +65% */
+  #chatCard{position:fixed !important;right:6px !important;top:176px !important;
+    bottom:6px !important;width:20% !important;min-width:150px;z-index:25 !important;
+    padding:5px !important;display:flex !important;flex-direction:column}
+  body.qm-mini-folded #chatCard{top:64px !important}
+  #chatCard h2{font-size:10px !important;margin:0 0 3px !important}
+  #chatTabs{margin-bottom:3px !important;padding-bottom:3px !important}
+  #chatList{font-size:10px !important;min-height:40px !important;line-height:1.5}
+  #chatInput{font-size:9px !important;padding:3px 5px !important}
+  #chatSend .mini,#chatPmSend .mini{font-size:9px !important;padding:2px 6px !important}
+  #chatSys{font-size:9px !important}
+
+  /* 三列主布局：把右侧 21% 完整让给小地图+聊天，中间地图不再被压 */
+  #world .g3,#vWorld .g3{
+    grid-template-columns:132px 1fr !important;
+    padding-right:21% !important;gap:5px !important;margin-top:30px !important}
+  #world .g3>.card,#vWorld .g3>.card{padding:4px 5px !important;margin-bottom:3px !important}
+
+  /* 玩家面板：压缩到一屏内，按钮必须露出来 */
+  #playerCard{height:calc(100vh - 70px);max-height:calc(100vh - 70px);
+    display:flex !important;flex-direction:column;overflow:hidden}
+  #playerCard h2{font-size:10px !important;margin:0 0 2px !important;padding-bottom:2px !important}
+  #panel{font-size:9px !important;line-height:1.24 !important;
+    flex:1 1 auto;min-height:0;max-height:none !important;overflow:auto}
+  #panel .bar{height:4px !important;margin:1px 0 !important}
+  .qiao{width:34px !important;height:34px !important;transform:none !important;
+    margin:2px auto 0 !important;flex:0 0 34px}
+  .qiao-text{font-size:8px !important}
+  #qiaoCap{font-size:8px !important;line-height:1.2}
+  #playerCard>div:last-child{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:2px;margin-top:3px}
+  #playerCard .mini{font-size:8px !important;padding:2px 4px !important;margin:0 !important}
+
+  /* 地图：长方形格子铺满中间列，整块一屏显示完 */
+  #mapGrid{width:100% !important;max-width:none !important;gap:2px !important;padding:2px !important}
+  #mapGrid .tile{aspect-ratio:1.9/1 !important;font-size:8px !important;padding:0 !important;
+    min-height:0 !important;border-radius:3px}
+  #mapCard h2{font-size:10px !important;margin:0 0 2px !important}
+  #mapCard .note{font-size:8px !important;margin-top:3px !important;padding-top:3px !important}
+  #tilebar{max-height:38px !important;padding:2px 6px !important;font-size:9px !important}
+  #tilebar .tbrow{min-height:14px !important;font-size:9px !important}
+
+  /* 战斗：fixed 到中间内容区，左右各半，不再被地图/小地图挤没 */
+  #fightCard.on{position:fixed !important;left:142px !important;right:172px !important;
+    top:34px !important;bottom:6px !important;z-index:60 !important;margin:0 !important;
+    grid-template-columns:1fr 1fr !important;grid-template-rows:auto auto minmax(0,1fr) auto !important;
+    gap:4px !important;padding:5px !important;overflow:hidden}
+  #fightCard.on>h2{font-size:10px !important;margin:0 !important}
+  #fightCard.on>#fightStat{font-size:9px !important}
+  #fightCard.on>#btStage{display:block !important;min-height:0;overflow:hidden}
+  #btStage .bt-mid{height:100% !important}
+  #btStage .bt-field{overflow:auto}
+  .bt-zone{min-height:0 !important}
+  .bt-card{font-size:9px !important;padding:3px !important}
+
+  /* ---- 摆摊面板：整体缩小 + 筛选压成一行 + 商品区占满 ---- */
+  .st-overlay{padding:4px 6px !important;zoom:.72}
+  .st-exchange{max-width:none !important;width:100% !important;
+    max-height:calc(100vh - 8px) !important;height:calc(100vh - 8px) !important}
+  .st-head{padding:3px 8px 0 !important;flex:0 0 auto !important}
+  .st-brand{font-size:11px !important;padding-bottom:4px !important;letter-spacing:1px !important}
+  .st-tab{font-size:10px !important;padding:4px 12px 6px !important;letter-spacing:1px !important}
+  .st-val{font-size:15px !important}
+  .st-lbl{font-size:9px !important}
+  .st-close{font-size:15px !important;width:22px !important;height:22px !important}
+  .st-search{height:28px !important;margin:4px 8px !important;padding:0 8px !important;flex:0 0 auto !important}
+  .st-search input{font-size:10px !important}
+  .st-search svg{width:12px !important;height:12px !important}
+  .st-filters{display:flex !important;flex-wrap:nowrap !important;align-items:center !important;
+    overflow-x:auto !important;overflow-y:hidden !important;gap:6px !important;
+    padding:3px 8px !important;margin:0 !important;border:0 !important;
+    flex:0 0 auto !important;font-size:9px !important;max-height:34px}
+  .st-filters .st-row{display:flex !important;align-items:center !important;
+    flex:0 0 auto !important;gap:4px !important;margin:0 !important;padding:0 !important;border:0 !important}
+  .st-label{font-size:9px !important;white-space:nowrap;min-width:auto !important}
+  .st-chips{display:flex !important;flex-wrap:nowrap !important;gap:3px !important}
+  .st-chip{font-size:9px !important;padding:2px 7px !important;min-width:auto !important;
+    white-space:nowrap !important;line-height:1.3 !important;height:auto !important}
+  .st-actions{flex:0 0 auto !important}
+  .st-link{font-size:9px !important}
+  .st-body{flex:1 1 auto !important;min-height:0 !important;height:auto !important;
+    overflow:auto !important;padding:4px 8px !important}
+  .st-meta{font-size:9px !important;padding:2px 0 !important}
+  .st-buycard,.st-item,.st-slot{font-size:10px !important;padding:4px 6px !important;
+    min-height:0 !important;margin-bottom:4px !important}
+  .st-title,.st-s-name,.st-bagname{font-size:10px !important}
+  .st-desc,.st-bagsub,.st-seller,.st-stock,.st-s-meta{font-size:9px !important}
+  .st-price,.st-s-price{font-size:10px !important}
+  .st-btn{font-size:9px !important;padding:3px 8px !important}
+  .st-sellhead{font-size:9px !important;padding:2px 0 !important}
+  .st-slots{gap:4px !important}
+  .st-slot{min-height:44px !important}
+  .st-slot-hint,.st-plus{font-size:9px !important}
+  .st-modal{width:min(420px,80vw) !important;max-height:80vh !important}
+  .st-modal-title{font-size:11px !important}
+  .st-bagitem{font-size:10px !important;padding:4px 6px !important}
+  .st-bagsearch input{font-size:10px !important}
+  .st-modal-foot .st-btn{font-size:10px !important}
+}
+
 </style>
 
 
@@ -2059,6 +2231,28 @@ body.qm-mini-folded #chatCard{top:64px !important}
   .st-filters{max-height:30px !important}
   .st-body{flex:1 1 auto !important;min-height:0 !important;overflow:auto !important}
 }
+@media (orientation:landscape) and (min-aspect-ratio: 2/1){
+  /* 元海圆圈在 20:9 上吃掉 40px，还和「剩余寿元」重叠 —— 手机端收成文字 */
+  .qiao{display:none !important}
+  #qiaoCap{font-size:8px !important;line-height:1.2;margin-top:5px;text-align:center;display:block}
+  /* 玩家面板让出底部信息条，按钮两行全部露出 */
+  #playerCard{height:calc(100vh - 104px) !important;max-height:calc(100vh - 104px) !important}
+  #panel{font-size:9px !important;line-height:1.22 !important;overflow:auto}
+  #tilebar{height:30px !important;max-height:30px !important;overflow:hidden}
+  /* 地图格子更扁：11 行一屏显示完，不再被底部条切掉最后一行 */
+  #mapGrid .tile{aspect-ratio:2.3/1 !important;font-size:7px !important}
+  #mapGrid{gap:2px !important;padding:2px !important}
+  #mapCard .note{font-size:8px !important;line-height:1.2}
+  /* 小地图再收一点，标签不换行 */
+  #miniWrap{padding:2px !important}
+  #miniLabel{white-space:nowrap !important;overflow:hidden;text-overflow:ellipsis;font-size:7px !important}
+  #miniHead .mm-title{font-size:8px !important}
+  /* 摆摊：从 .72 回到 .82，商品字更清楚；筛选仍强制一行 */
+  .st-overlay{zoom:.82 !important}
+  .st-filters{max-height:30px !important}
+  .st-body{flex:1 1 auto !important;min-height:0 !important;overflow:auto !important}
+}
+
 </style>
 
 
@@ -2135,6 +2329,64 @@ body.qm-mini-folded #chatCard{top:64px !important}
   #btStage .bt-round{font-size:10px}
   .bt-card{font-size:9px !important;padding:3px !important}
 }
+@media (orientation:landscape) and (min-aspect-ratio: 2/1){
+  /* ① 时间条：右边缘对齐紫色框右边（屏幕右缘），说明文字铺满不再被截断 */
+  #world>.card:first-child,#vWorld>.card:first-child{
+    left:150px !important;right:0 !important;height:32px !important;min-height:32px !important;
+    padding:2px 6px !important;z-index:130 !important;border-radius:0}
+  #world>.card:first-child #clock,#vWorld>.card:first-child #clock{font-size:12px}
+  #world>.card:first-child #worldStat,#vWorld>.card:first-child #worldStat{
+    font-size:8px !important;white-space:normal !important;overflow:visible !important;
+    text-overflow:clip !important;line-height:1.25;text-align:right;flex:1}
+
+  /* ② 绿线：地图与玩家面板整体上移，顶部对齐绿线；地图尺寸比例不动 */
+  #world .g3,#vWorld .g3{margin-top:4px !important}
+  #playerCard{height:calc(100vh - 78px) !important;max-height:calc(100vh - 78px) !important}
+  #panel{font-size:8px !important;line-height:1.2 !important}
+  #panel .bar{height:4px !important;margin:1px 0 !important}
+  #playerCard .mini{font-size:8px !important}
+
+  /* ③ 聊天面板：往下一点点、底框贴屏幕底部、顶部避开小地图（小地图底 180） */
+  #miniWrap{top:30px !important}
+  #chatCard{top:184px !important;bottom:0 !important;z-index:25 !important;
+    height:calc(100vh - 184px) !important;max-height:none !important}
+  body.qm-mini-folded #chatCard{top:64px !important;bottom:0 !important;
+    height:calc(100vh - 64px) !important}
+
+  /* ④ 战斗：铺满屏幕，左=动画 / 右上=日志 / 右下=交互（右侧上下互换） */
+  #fightCard.on{position:fixed !important;left:0 !important;right:0 !important;
+    top:0 !important;bottom:0 !important;z-index:120 !important;margin:0 !important;
+    padding:32px 6px 6px !important;
+    grid-template-columns:58% 42% !important;
+    grid-template-rows:auto auto minmax(0,1fr) auto !important;
+    gap:5px !important;overflow:hidden;background:#0a0e11}
+  #fightCard.on>h2{font-size:10px !important;margin:0 !important}
+  #fightCard.on>#fightStat{font-size:9px !important}
+  #fightCard.on>#btStage{grid-column:1 !important;grid-row:3 !important;
+    display:block !important;min-height:0;overflow:hidden}
+  #fightCard.on>#qm3bRight{grid-column:2 !important;grid-row:3 !important;
+    display:flex !important;flex-direction:column;gap:5px;min-width:0;min-height:0}
+  /* 日志在上、交互在下（DOM 顺序不变，用 order 互换） */
+  /* 固定比例：日志多时区内滚动，绝不把交互区挤没 */
+  #qm3bRight>#qm3bLog{order:0 !important;flex:0 0 52% !important;height:52% !important;
+    min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  #qm3bRight>#qm3aLeft{order:1 !important;flex:0 0 46% !important;height:46% !important;
+    min-height:0;overflow:auto}
+  #qm3bLog .bt-log{height:100%;overflow:hidden}
+  #qm3bLog .bt-loglist{flex:1;min-height:0;overflow:auto}
+  /* 战斗日志铺满日志区，显示更多内容 */
+  #qm3bLog .bt-log{flex:1;min-height:0;display:flex;flex-direction:column;
+    border:0;border-radius:0;max-height:none !important}
+  #qm3bLog .bt-loghead{flex:0 0 auto;font-size:9px;padding:3px 6px}
+  #qm3bLog .bt-loglist{flex:1;min-height:0;max-height:none !important;overflow:auto;
+    font-size:9px;line-height:1.5}
+  .qm3a-tabs{grid-template-columns:repeat(4,1fr) !important;gap:3px !important}
+  .qm3a-tabs button{font-size:9px !important;padding:4px 2px !important;letter-spacing:0}
+  #qm3aLeft #actPanel{font-size:9px !important;padding:4px !important}
+  #btStage .bt-round{font-size:10px}
+  .bt-card{font-size:9px !important;padding:3px !important}
+}
+
 
 /* ---- 3f 二调：标题行完整显示身份信息 / 经验右侧两行小字更紧 ---- */
 #panelHead{display:block !important;white-space:normal;line-height:1.3}
@@ -2145,6 +2397,12 @@ body.qm-mini-folded #chatCard{top:64px !important}
   #playerCard>div:last-child{margin-top:auto !important}
   #qiaoCap{margin-top:3px}
 }
+@media (orientation:landscape) and (min-aspect-ratio: 2/1){
+  #panel{flex:0 0 auto !important;overflow:visible !important}
+  #playerCard>div:last-child{margin-top:auto !important}
+  #qiaoCap{margin-top:3px}
+}
+
 </style>
 
 
@@ -2310,6 +2568,111 @@ button:active:not(:disabled),.btn:active,.mini:active:not(:disabled),
   body.qm-mini-folded #chatCard{top:52px !important;
     height:calc(100vh - 52px) !important;bottom:0 !important}
 }
+@media (orientation:landscape) and (min-aspect-ratio: 2/1){
+  /* ① 紫框（状态行）、绿框（worldStat）内容删除；
+        「服务端权威」字样移到「蛊 仙 传」标题后面（黄色箭头所指） */
+  body{padding:0 8px 0 8px !important}
+  h1{position:fixed !important;top:0 !important;left:8px !important;height:28px !important;
+    line-height:28px !important;margin:0 !important;font-size:11px !important;
+    letter-spacing:2px !important;z-index:131 !important;pointer-events:none;
+    text-shadow:0 1px 6px #000}
+  h1::after{content:' · 服务端权威';font-size:8px;letter-spacing:0;color:#86837c}
+  #status{display:none !important}
+  #world>.card:first-child,#vWorld>.card:first-child{
+    position:fixed !important;top:0 !important;left:0 !important;right:0 !important;
+    height:28px !important;min-height:0 !important;padding:0 6px !important;margin:0 !important;
+    background:transparent !important;border:0 !important;z-index:130 !important;
+    pointer-events:none !important;display:flex !important;align-items:center;gap:4px}
+  #world>.card:first-child>div:first-child,#vWorld>.card:first-child>div:first-child{
+    margin-left:auto !important;display:flex;align-items:center;gap:4px}
+  #world>.card:first-child #clock,#vWorld>.card:first-child #clock{
+    font-size:11px !important;order:0 !important;margin:0 !important}
+  #world>.card:first-child .tag,#vWorld>.card:first-child .tag{font-size:8px !important}
+  #world>.card:first-child #worldStat,#vWorld>.card:first-child #worldStat,
+  #world>.card:first-child #fast,#vWorld>.card:first-child #fast{display:none !important}
+
+  /* ② 地图：上边缘贴屏幕顶、下边缘贴 tilebar 顶；中间一块拉满，格数增加 */
+  #world .g3,#vWorld .g3{
+    margin-top:0 !important;height:calc(100vh - 30px) !important;
+    grid-template-columns:132px 1fr !important;padding-right:21% !important;
+    gap:5px !important;align-items:stretch !important}
+  #world .g3>div:nth-child(2),#vWorld .g3>div:nth-child(2){
+    height:100% !important;min-height:0;display:flex;flex-direction:column}
+  #mapCard{flex:1;min-height:0;display:flex;flex-direction:column;
+    padding:3px 5px !important;margin:0 !important}
+  #mapCard h2{font-size:9px !important;margin:0 0 2px !important;padding-bottom:2px !important}
+  #u2Bar{display:none !important}
+  #mapGrid{flex:1;min-height:0;gap:2px !important;padding:2px !important;
+    grid-template-columns:repeat(var(--qm-view-n,13),1fr) !important;
+    grid-template-rows:repeat(var(--qm-view-n,13),1fr) !important}
+  #mapGrid .tile{aspect-ratio:auto !important;height:100% !important;min-height:0;
+    font-size:7px !important;padding:0 !important;border-radius:3px}
+  #mapCard .note{font-size:7px !important;line-height:1.2;margin:2px 0 0 !important;
+    padding-top:2px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* ③ 玩家面板：整体拉到绿线（顶部条下缘），空窍恢复显示并放大 */
+  #playerCard{height:calc(100vh - 30px) !important;max-height:calc(100vh - 30px) !important;
+    padding-top:26px !important;display:flex !important;flex-direction:column;overflow:hidden}
+  #panel{flex:0 0 auto !important;font-size:8px !important;line-height:1.2 !important;
+    overflow:visible !important}
+  #panel .bar{height:4px !important;margin:1px 0 !important}
+  .pf-buff{font-size:7px;line-height:1.2;max-width:56px}
+  /* 大红框位置留给空窍：取消 3e 的 display:none，圆球可见 */
+  .qiao{display:block !important;width:68px !important;height:68px !important;
+    margin:9px auto 4px !important;border-width:2px !important;transform:none !important;
+    flex:0 0 68px;box-shadow:0 0 14px rgba(185,154,91,.28)}
+  .qiao-text{font-size:9px !important;letter-spacing:2px !important}
+  #qiaoCap{display:block !important;margin-top:2px !important;text-align:center;
+    font-size:8px !important;line-height:1.2 !important}
+  #playerCard>div:last-child{margin-top:auto !important;flex:0 0 auto}
+  #playerCard .mini{font-size:8px !important;padding:2px 4px !important;margin:0 !important}
+
+  /* ④ tilebar：太长 → 在红线（聊天面板左边缘）处横向截断，压成一行 */
+  #tilebar{right:calc(20% + 6px) !important;left:0 !important;bottom:0 !important;
+    height:30px !important;max-height:30px !important;min-height:0;
+    padding:2px 6px !important;overflow:hidden !important;
+    grid-template-columns:100px 1fr 84px !important;gap:6px !important;align-items:center;
+    font-size:9px !important}
+  #tilebar>div{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #tbName{font-size:10px !important;line-height:1.2}
+  #tbDesc,#tbGate{display:none !important}
+  #tilebar .tbrow{min-height:0 !important;font-size:9px !important;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #tbRight{font-size:8px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* ⑤ 小地图：拉成长方形、左边缘对齐聊天、底边与聊天顶边重合、同金色边框连体 */
+  #miniWrap{position:fixed !important;top:30px !important;right:6px !important;
+    left:auto !important;width:160px !important;min-width:0 !important;height:150px !important;
+    padding:2px 4px !important;display:flex !important;flex-direction:column;
+    border:1px solid var(--gold) !important;border-bottom:0 !important;
+    border-radius:8px 8px 0 0 !important;background:#14181b !important;
+    box-shadow:none !important;z-index:30 !important}
+  #miniHead{margin:0 0 2px !important;padding:0 !important;
+    border-bottom:1px solid rgba(185,154,91,.3)}
+  #miniHead .mm-title{font-size:8px !important}
+  #miniFold{font-size:8px !important;padding:1px 3px !important}
+  #miniMap{display:block !important;width:152px !important;height:110px !important;
+    margin:auto 0 !important;border-radius:0 !important}
+  #miniLabel{margin:2px 0 0 !important;font-size:7px !important;line-height:1.2;
+    white-space:nowrap !important;overflow:hidden;text-overflow:ellipsis}
+  #miniWrap.collapsed{width:160px !important;min-width:0 !important;height:22px !important;
+    overflow:hidden;border-bottom:1px solid var(--gold) !important;
+    border-radius:8px 8px 0 0 !important}
+  #miniWrap.collapsed #miniMap,#miniWrap.collapsed #miniLabel{display:none !important}
+  #miniWrap.collapsed #miniHead{margin:0 !important;border:0 !important}
+  #chatCard{position:fixed !important;right:6px !important;top:180px !important;
+    bottom:0 !important;left:auto !important;width:160px !important;min-width:0 !important;
+    height:calc(100vh - 180px) !important;max-height:none !important;
+    padding:5px !important;z-index:25 !important;
+    border:1px solid var(--gold) !important;border-top:1px solid var(--gold) !important;
+    border-radius:0 0 8px 8px !important;background:#14181b !important;
+    box-shadow:none !important;display:flex !important;flex-direction:column}
+  #chatCard h2{font-size:10px !important;margin:0 0 3px !important}
+  /* 收起小地图：聊天面板不收起，只自动上移拉长 */
+  body.qm-mini-folded #chatCard{top:52px !important;
+    height:calc(100vh - 52px) !important;bottom:0 !important}
+}
+
 </style>
 
 
@@ -2347,6 +2710,247 @@ button:active:not(:disabled),.btn:active,.mini:active:not(:disabled),
   #panel .pf-row{white-space:normal}
   #panel .bar{white-space:normal}
 }
+@media (orientation:landscape) and (min-aspect-ratio: 2/1){
+  #world .g3>.card#playerCard,#vWorld .g3>.card#playerCard{
+    padding-top:30px !important}
+  #panelHead{margin-top:0 !important;line-height:1.15 !important;
+    display:block !important;height:24px !important;overflow:hidden}
+  #panelNick{display:block !important;font-size:10px !important;line-height:1.15}
+  #panelIdLine{display:block !important;font-size:7px !important;line-height:1.1;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  h1{width:auto !important;max-width:132px !important;white-space:nowrap !important;
+    overflow:hidden;text-overflow:ellipsis;background:linear-gradient(90deg,#0e1114 78%,rgba(14,17,20,0)) !important;
+    padding-right:8px !important}
+  h1::after{font-size:7px !important}
+  /* tilebar 真正压成一行：第二列内部两行合并隐藏按钮行 */
+  #tilebar{display:flex !important;align-items:center !important;gap:8px !important;
+    grid-template-columns:none !important}
+  #tilebar>div{flex:0 0 auto !important;min-width:0;max-height:26px;
+    overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #tilebar>div:first-child{flex:0 0 96px !important}
+  #tilebar>div:nth-child(2){flex:1 1 auto !important;display:flex;
+    align-items:center;gap:8px;min-width:0;overflow:hidden}
+  #tilebar>div:nth-child(3){flex:0 0 80px !important;text-align:right}
+  #tbActs{display:none !important}
+  #tbPeople{max-height:26px !important;overflow:hidden;white-space:nowrap;
+    text-overflow:ellipsis;line-height:1.2 !important}
+  /* 地图标题与顶部 h1 同高但不同列，压到最小 */
+  #mapCard h2{font-size:9px !important;line-height:1.1 !important;
+    margin:0 0 1px !important;padding-bottom:1px !important}
+  /* 玩家面板「元石/功绩」长行不折行，字号再收半号 */
+  #panel{font-size:7.5px !important;white-space:nowrap}
+  #panel .pf-row{white-space:normal}
+  #panel .bar{white-space:normal}
+}
+
+</style>
+
+
+<style id="qm3hCss">
+/* ============================================================
+   3h A：战斗面板强约束（不依赖任何媒体查询，真机 DPR 再大也生效）
+   ============================================================ */
+body.qm-battle h1,
+body.qm-battle #world>.card:first-child,
+body.qm-battle #playerCard,
+body.qm-battle #mapCard,
+body.qm-battle #chatCard,
+body.qm-battle #miniWrap,
+body.qm-battle #tilebar{display:none !important}
+body.qm-battle #world .g3{display:block !important;height:100vh !important;
+  margin:0 !important;padding:0 !important;grid-template-columns:none !important}
+body.qm-battle #fightCard.on{
+  position:fixed !important;left:0 !important;right:0 !important;top:0 !important;bottom:0 !important;
+  width:100vw !important;height:100vh !important;margin:0 !important;z-index:500 !important;
+  display:grid !important;
+  grid-template-columns:58% 42% !important;
+  grid-template-rows:auto auto minmax(0,1fr) auto !important;
+  gap:4px !important;padding:4px 6px !important;overflow:hidden !important;
+  background:#0a0e11 !important;border:0 !important;border-radius:0 !important}
+body.qm-battle #fightCard.on>h2{grid-column:1/-1 !important;grid-row:1 !important;
+  font-size:9px !important;line-height:1.2 !important;margin:0 !important;padding:0 !important;border:0 !important}
+body.qm-battle #fightCard.on>#fightStat{grid-column:1/-1 !important;grid-row:2 !important;
+  font-size:8px !important;line-height:1.2 !important;margin:0 !important;padding:0 !important}
+body.qm-battle #fightCard.on>#track{display:none !important}
+body.qm-battle #fightCard.on>#fightCardTail{grid-column:1/-1 !important;grid-row:4 !important;
+  display:flex !important;justify-content:center;gap:8px;margin:0 !important}
+body.qm-battle #fightCard.on>#fightCardTail .mini{font-size:9px !important;padding:3px 9px !important}
+body.qm-battle #fightCard.on>#btStage{grid-column:1 !important;grid-row:3 !important;
+  display:block !important;min-width:0;min-height:0;overflow:hidden}
+body.qm-battle #btStage .bt-turnbar{height:34px !important;padding:2px 4px !important}
+body.qm-battle #btStage .bt-mid{height:calc(100% - 34px) !important;min-height:0}
+body.qm-battle #btStage .bt-field{overflow:auto;gap:6px !important;padding:4px !important}
+body.qm-battle #btStage .bt-zone{gap:2px !important}
+body.qm-battle #btStage .bt-card{font-size:9px !important;padding:3px !important}
+body.qm-battle #btStage .bt-zlabel{font-size:8px !important}
+body.qm-battle #btStage .bt-hp{font-size:9px !important}
+body.qm-battle #fightCard.on>#qm3bRight{grid-column:2 !important;grid-row:3 !important;
+  display:flex !important;flex-direction:column;gap:4px;min-width:0;min-height:0}
+body.qm-battle #qm3bRight>#qm3bLog{order:0 !important;flex:0 0 50% !important;height:50% !important;
+  min-height:0;display:flex;flex-direction:column;overflow:hidden}
+body.qm-battle #qm3bRight>#qm3aLeft{order:1 !important;flex:0 0 50% !important;height:50% !important;
+  min-height:0;overflow:auto}
+body.qm-battle #qm3bLog .bt-log{flex:1;height:100%;min-height:0;overflow:hidden;
+  border:0;border-radius:0;max-height:none !important;display:flex;flex-direction:column}
+body.qm-battle #qm3bLog .bt-loghead{flex:0 0 auto;font-size:9px;padding:3px 6px}
+body.qm-battle #qm3bLog .bt-loglist{flex:1;min-height:0;max-height:none !important;overflow:auto;
+  font-size:9px;line-height:1.5}
+body.qm-battle .qm3a-tabs{grid-template-columns:repeat(4,1fr) !important;gap:3px !important}
+body.qm-battle .qm3a-tabs button{font-size:9px !important;padding:4px 2px !important;letter-spacing:0}
+body.qm-battle #qm3aLeft #actPanel{font-size:9px !important;padding:4px !important}
+
+/* ---- 3h B：真机 20:9 兜底（JS 打 body.qm-mobile，媒体查询失效时仍生效） ---- */
+body.qm-mobile #world>.card:first-child{position:fixed !important;top:0 !important;left:0 !important;right:0 !important;
+  height:28px !important;min-height:0;padding:0 6px !important;background:transparent !important;
+  border:0 !important;z-index:130 !important;pointer-events:none !important}
+body.qm-mobile #world .g3{height:calc(100vh - 30px) !important;margin-top:0 !important;
+  grid-template-columns:132px 1fr !important;padding-right:21% !important;gap:5px !important}
+body.qm-mobile #mapGrid{grid-template-columns:repeat(var(--qm-view-n,13),1fr) !important;
+  grid-template-rows:repeat(var(--qm-view-n,13),1fr) !important}
+body.qm-mobile #tilebar{right:calc(20% + 6px) !important;height:30px !important;max-height:30px !important;
+  overflow:hidden !important}
+body.qm-mobile #miniWrap{position:fixed !important;right:6px !important;width:160px !important;
+  height:150px !important;top:30px !important;border:1px solid var(--gold) !important;
+  border-bottom:0 !important;border-radius:8px 8px 0 0 !important}
+body.qm-mobile #chatCard{position:fixed !important;right:6px !important;top:180px !important;
+  bottom:0 !important;width:160px !important;height:calc(100vh - 180px) !important;
+  border:1px solid var(--gold) !important;border-radius:0 0 8px 8px !important}
+
+/* ============================================================
+   3h C：背包格子化（每物一格 / 一横排 5 个）
+   ============================================================ */
+.bag-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:8px 0}
+.bag-cell{position:relative;min-height:58px;border:1px solid var(--line);border-radius:8px;
+  background:#101316;padding:5px 4px;display:flex;flex-direction:column;gap:2px;
+  justify-content:center;align-items:center;text-align:center;overflow:hidden}
+.bag-cell.gu{border-color:rgba(185,154,91,.5);cursor:pointer}
+.bag-cell .bg-name{font-size:10px;color:var(--ink);white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;max-width:100%;line-height:1.2}
+.bag-cell .bg-num{font-size:9px;color:var(--gold)}
+.bag-cell .bg-cat{font-size:8px;color:var(--dim);white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;max-width:100%;line-height:1.2}
+.bag-cell .bg-act{margin-top:2px;line-height:1}
+.bag-cell .bg-act .mini,.bag-cell .mini{font-size:8px !important;padding:1px 4px !important;margin:0 !important}
+.bag-cell:active{transform:scale(.95)}
+body.qm-mobile .bag-grid{gap:4px}
+body.qm-mobile .bag-cell{min-height:50px;padding:3px 2px}
+body.qm-mobile .bag-cell .bg-name{font-size:9px}
+body.qm-mobile .bag-cell .bg-cat{font-size:7px}
+body.qm-mobile .mbox{max-height:90vh}
+
+/* ============================================================
+   3h D：杀招推演（核心蛊 + 9 辅助蛊圆环 / 空窍浮层）
+   ============================================================ */
+.km-head{display:flex;justify-content:space-between;align-items:center;gap:8px;
+  font-size:9px;color:var(--dim);margin-bottom:4px}
+.km-ring{position:relative;width:212px;height:212px;margin:2px auto;
+  border:1px dashed rgba(185,154,91,.22);border-radius:50%;
+  background:radial-gradient(circle,rgba(185,154,91,.05),transparent 70%)}
+.km-core,.km-aux{position:absolute;border-radius:50%;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;text-align:center;padding:2px;
+  transform:translate(-50%,-50%);transition:transform .08s,border-color .08s,filter .08s}
+.km-core{width:60px;height:60px;left:50%;top:50%;
+  border:2px solid var(--gold);background:radial-gradient(circle,#2a2a1e,#12161a);
+  box-shadow:0 0 14px rgba(185,154,91,.25)}
+.km-aux{width:44px;height:44px;border:1px solid var(--line);background:#14191d}
+.km-core:active,.km-aux:active:not(.locked){transform:translate(-50%,-50%) scale(.95)}
+.km-aux.locked{opacity:.32;border-style:dashed;cursor:default}
+.km-aux.filled,.km-core.filled{border-color:var(--gold);background:#22251a}
+.km-lbl{font-size:7px;color:var(--dim);line-height:1.1;white-space:nowrap}
+.km-gu{font-size:8px;color:var(--gold);line-height:1.2;max-width:100%;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.km-aux .km-gu{font-size:7px}
+.km-unload{position:absolute;bottom:-7px;left:50%;transform:translateX(-50%);
+  font-size:7px !important;padding:0 4px !important;margin:0 !important;
+  border-color:var(--red) !important;color:#e4b3a8 !important;white-space:nowrap;z-index:3}
+.km-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}
+.km-foot .mini{font-size:9px !important;padding:3px 10px !important}
+.km-tip{font-size:8px;color:var(--dim);line-height:1.4}
+.km-tabbar{display:flex;gap:6px;margin-bottom:8px}
+.km-tabbar button{font-size:10px;padding:4px 12px}
+.km-tabbar button.on{color:var(--gold);border-color:var(--gold);background:#2a2a22}
+.km-btn-deduce{display:block;width:100%;margin-top:10px;font-size:11px;letter-spacing:2px}
+.km-slot-badge{position:absolute;top:2px;right:3px;font-size:7px;color:#0a0e11;
+  background:var(--gold);border-radius:6px;padding:0 3px;z-index:2}
+.km-list{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.km-list span{font-size:8px;color:var(--dim);border:1px solid var(--line);
+  border-radius:5px;padding:1px 5px}
+.km-list span b{color:var(--gold);font-weight:500}
+
+#kmQiao{position:fixed;inset:0;z-index:12000;display:none;align-items:center;justify-content:center;
+  background:rgba(4,7,9,.86)}
+#kmQiao.on{display:flex}
+.km-qiao-box{width:min(560px,94vw);max-height:88vh;display:flex;flex-direction:column;
+  background:#12171b;border:1px solid var(--gold);border-radius:10px;padding:10px;
+  box-shadow:0 0 40px rgba(0,0,0,.8)}
+.km-qiao-head{font-size:11px;color:var(--gold);letter-spacing:2px;
+  border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:6px}
+.km-qiao-hint{font-size:8px;color:var(--dim);line-height:1.5;margin-bottom:6px}
+.km-qiao-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;
+  overflow:auto;flex:1;min-height:60px;align-content:start}
+.km-qiao-cell{position:relative;min-height:52px;border:1px solid var(--line);border-radius:8px;
+  background:#101316;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:2px;padding:4px 3px;cursor:pointer;font-size:9px;color:var(--ink);text-align:center}
+.km-qiao-cell .kc-sub{font-size:7px;color:var(--dim)}
+.km-qiao-cell.sel{border-color:var(--gold);background:#2a2a1e;color:var(--gold)}
+.km-qiao-cell:active{transform:scale(.95)}
+.km-mark{position:absolute;top:2px;left:3px;width:14px;height:14px;border-radius:50%;
+  background:var(--gold);color:#0a0e11;font-size:8px;font-weight:700;display:grid;place-items:center}
+.km-qiao-empty{grid-column:1/-1;font-size:9px;color:var(--dim);padding:14px;text-align:center}
+.km-qiao-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}
+.km-qiao-foot .mini{font-size:9px !important;padding:4px 10px !important}
+.km-confirm{background:linear-gradient(180deg,#e8c56a,#b99a5b) !important;color:#0a0e11 !important;
+  border-color:#e8c56a !important;font-weight:700}
+body.qm-mobile .km-ring{width:186px;height:186px}
+body.qm-mobile .km-core{width:52px;height:52px}
+body.qm-mobile .km-aux{width:40px;height:40px}
+body.qm-mobile .km-qiao-grid{grid-template-columns:repeat(5,1fr);gap:4px}
+body.qm-mobile .km-qiao-cell{min-height:44px}
+
+/* 登录记录清除按钮 */
+#qmForget{font-size:9px !important;padding:3px 8px !important;margin-top:6px !important}
+</style>
+
+
+<style id="qm3hTune">
+/* ---- 3h 二调 A：战斗三区绝对定位，彻底绕开 grid 自动排布 ---- */
+body.qm-battle #fightCard.on{display:block !important;
+  grid-template-columns:none !important;grid-template-rows:none !important;
+  align-items:stretch !important;gap:0 !important;padding:0 !important}
+body.qm-battle #fightCard.on>h2{position:absolute !important;left:6px !important;top:2px !important;
+  width:40% !important;height:24px !important;line-height:24px !important;
+  display:block !important;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+body.qm-battle #fightCard.on>#fightStat{position:absolute !important;right:6px !important;top:2px !important;
+  width:56% !important;height:24px !important;line-height:1.15 !important;
+  display:block !important;overflow:hidden;text-align:right}
+body.qm-battle #fightCard.on>#track,
+body.qm-battle #fightCard.on>#actPanel{display:none !important}
+body.qm-battle #fightCard.on>#btStage{position:absolute !important;
+  left:6px !important;top:30px !important;bottom:32px !important;
+  width:calc(58% - 9px) !important;height:auto !important;min-height:0 !important;
+  display:block !important;overflow:hidden !important}
+body.qm-battle #fightCard.on>#qm3bRight{position:absolute !important;
+  right:6px !important;top:30px !important;bottom:32px !important;
+  width:calc(42% - 9px) !important;height:auto !important;min-height:0 !important;
+  display:flex !important;flex-direction:column;gap:4px}
+body.qm-battle #fightCard.on>#fightCardTail{position:absolute !important;
+  left:0 !important;right:0 !important;bottom:2px !important;height:28px !important;
+  display:flex !important;justify-content:center;align-items:center;gap:8px}
+body.qm-battle #qm3bRight>#qm3bLog{height:50% !important;flex:0 0 50% !important}
+body.qm-battle #qm3bRight>#qm3aLeft{height:50% !important;flex:0 0 50% !important}
+
+/* ---- 3h 二调 B：折叠小地图时不被 body.qm-mobile 的高特异性盖回去 ---- */
+body.qm-mobile #miniWrap.collapsed{height:22px !important;min-height:0 !important;
+  overflow:hidden !important;border-bottom:1px solid var(--gold) !important;
+  border-radius:8px 8px 0 0 !important}
+body.qm-mobile #miniWrap.collapsed #miniMap,
+body.qm-mobile #miniWrap.collapsed #miniLabel{display:none !important}
+body.qm-mobile.qm-mini-folded #chatCard{top:52px !important;
+  height:calc(100vh - 52px) !important;bottom:0 !important}
+
+.km-idx{position:absolute;top:1px;right:4px;font-size:6px;color:var(--dim);line-height:1}
+body.qm-battle #fightCard.on>#btStage,
+body.qm-battle #fightCard.on>#qm3bRight{margin:0 !important}
 </style>
 
 </head>
@@ -2907,7 +3511,7 @@ function renderQiaoPanel(){
     (rows>2?'两排已满，开启第三横排。':'')+' 只有放入这里的蛊虫才可在战斗时使用、效果才生效。</div>';
   h+='<div class="slot-grid">';
   for(let i=0;i<rows*5;i++){
-    if(i<eq.length)h+=`<div class="slot filled">${eq[i]===me.benming?'<span class="bm-badge">本命</span>':''}<span>${eq[i]}</span><button class="mini" data-unequip="${i}">卸下</button></div>`;
+    if(i<eq.length)h+=`<div class="slot filled">${eq[i]===me.benming?'<span class="bm-badge">本命</span>':''}${window.qm3hKmBadge?window.qm3hKmBadge(eq[i]):''}<span>${eq[i]}</span><button class="mini" data-unequip="${i}">卸下</button></div>`;
     else if(i===eq.length&&eq.length<cap)h+=`<div class="slot plus" data-plus="1">＋</div>`;
     else h+='<div class="slot">·</div>';
   }
@@ -3025,8 +3629,8 @@ function showPlayerPanel(m){
 // ===== 阶段2r / D11：好友私聊 =====
 function openFriends(focusId,focusNick){
   const fs=me.friends||[],inbox=me.chatInbox||[];
-  let h='<div class="kv">好友 <b>'+fs.length+'</b> 位 · 加好友后可私聊'+
-    ((me.adventure&&(me.adventure.canChat||me.adventure.canDirect))?'（传信 / 直达蛊可跨距离）':'（需同格）')+'</div>';
+  let h='<div class="kv">好友 <b>'+fs.length+'</b> 位 · 好友私聊不限距离 · 陌生人需同格'+
+    ((me.adventure&&(me.adventure.canChat||me.adventure.canDirect))?'（传信 / 直达蛊可跨距离）':'（好友不限距离 · 陌生人需同格）')+'</div>';
   if(inbox.length)h+='<div class="kv" style="color:var(--gold)">离线留言 '+
     inbox.map(x=>'【'+x.from_nick+'】'+x.text).join('　')+'</div>';
   if(!fs.length)h+='<div class="kv">还没有好友 · 点击其他玩家面板加好友</div>';
@@ -3271,7 +3875,7 @@ function actPanelBuild(mode,round,opt){
     '<div id="seq" class="lb bt-seq" style="margin:5px 0"></div>'+
     '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
     '<label style="font-size:11px"><input type="checkbox" id="atk"> 普攻</label>'+
-    '<button class="mini" id="killBtn" disabled title="杀招尚未开放 · 阶段2o 只留接口">杀招（未开放）</button>'+
+    '<button class="mini" id="killBtn" disabled title="杀招释放默认不可用 · 数值待定">杀招（不可用）</button>'+
     '<button class="mini" id="clearBtn">取消选择</button>'+
     '<button class="mini" id="restBtn" style="display:none">调息</button>'+
     '<button class="mini on" id="goBtn">确认行动</button></div>';
@@ -4162,7 +4766,7 @@ function renderRefineBar(){
       (!recent.length?'<div class="lb">暂无消息</div>':'')+'</div>'+
       '<div class="fr2-i"><input id="fr2Input" placeholder="说点什么…（Enter 发送）">'+
       '<button class="mini" id="fr2Send">发送</button></div>'+
-      '<div class="note" style="font-size:9px;margin-top:5px">需互为好友；同格可私聊，空窍有传信/直达类蛊可跨距离</div>'+
+      '<div class="note" style="font-size:9px;margin-top:5px">好友私聊不限距离；陌生人需与对方在同一地块</div>'+
       '</div></div>';
     if(window.modal)window.modal('好 友 / 私 聊',h);
     var body=$('#mBody');if(!body)return;
@@ -4334,7 +4938,7 @@ function drawMini(){
       '<div class="fr3-msg" id="fr3Msg"></div>'+
       '<div class="fr3-foot"><textarea id="fr3Input" rows="1" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）"></textarea>'+
       '<button class="mini fr3-send" id="fr3Send" type="button">发送</button></div>'+
-      '<div class="note" style="font-size:9px;margin-top:5px">需互为好友；同格可私聊，空窍有传信/直达类蛊可跨距离</div>'+
+      '<div class="note" style="font-size:9px;margin-top:5px">好友私聊不限距离；陌生人需与对方在同一地块</div>'+
       '</div></div>';
     if(window.modal)window.modal('好 友 / 私 聊',h);
     var body=$('#mBody');if(!body)return;
@@ -4445,6 +5049,13 @@ function drawMini(){
     /* 有来信但还不是好友的，也列出来 */
     Object.keys(window.QM3E_PM).forEach(function(k){
       if(fs.indexOf(k)<0)html+='<option value="'+esc(k)+'"'+(k===cur?' selected':'')+'>'+esc(nickOf(k))+'</option>';
+    });
+    /* 3h：同格陌生人也可私聊（好友不限距离） */
+    var tilePs=(window.tile&&window.tile.players)||[];
+    tilePs.forEach(function(x){
+      var id=x.accountId||x.id;
+      if(!id||fs.indexOf(id)>=0||window.QM3E_PM[id])return;
+      html+='<option value="'+esc(id)+'"'+(id===cur?' selected':'')+'>'+esc('[同格] '+(x.nick||id))+'</option>';
     });
     s.innerHTML=html;
     if(cur)s.value=cur;
@@ -4594,6 +5205,385 @@ function drawMini(){
       if(lg&&getComputedStyle(lg).display==='none'&&!connecting)hide();
     }catch(e){}
   },220);
+})();
+</script>
+
+
+<script id="qm3hJs">
+/* ===== 阶段3h：战斗态 / 登录记忆 / 大地图自动缩放 / 背包格子 / 杀招推演 ===== */
+(function(){
+'use strict';
+if(typeof document==='undefined')return;
+var $=function(s,r){return (r||document).querySelector(s);};
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
+function toast(s,warn){if(window.toast)window.toast(s,!!warn,2400);}
+
+/* ---------- A. 真机 20:9 标记 + 战斗态 ---------- */
+function markMobile(){try{document.body.classList.toggle('qm-mobile',innerWidth/innerHeight>=2.0);}catch(e){}}
+markMobile();addEventListener('resize',markMobile);
+/* 给「开始闯关 / 离开战斗」那一行加 id，供 .on 网格定位 */
+try{
+  var bf=document.getElementById('btnFight');
+  if(bf&&bf.parentNode&&!document.getElementById('fightCardTail'))bf.parentNode.id='fightCardTail';
+}catch(e){}
+setInterval(function(){
+  try{
+    var me=window.me||{};
+    var fighting=!!(me.fight||me.spar||(document.getElementById('fightCard')&&
+      document.getElementById('fightCard').classList.contains('on')));
+    document.body.classList.toggle('qm-battle',fighting);
+    var fc=document.getElementById('fightCard');
+    if(fighting&&fc){fc.style.display='grid';fc.classList.add('on');}
+  }catch(e){}
+},160);
+
+/* ---------- B. 登录记忆 ---------- */
+(function(){
+  var KEY='qm_login_3h';
+  function rd(){try{return JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){return{}}}
+  function wr(o){try{localStorage.setItem(KEY,JSON.stringify(o))}catch(e){}}
+  var s=rd(),IDS=['url','aid','code','nick','gender','birth'];
+  IDS.forEach(function(id){var e=document.getElementById(id);
+    if(e&&typeof s[id]==='string'&&s[id])e.value=s[id];});
+  var btn=document.getElementById('connect');
+  if(btn&&!document.getElementById('qmForget')){
+    var f=document.createElement('button');f.type='button';f.id='qmForget';f.className='mini';
+    f.textContent='清除登录记录';f.style.width='100%';
+    f.onclick=function(){try{localStorage.removeItem(KEY)}catch(e){}
+      ['aid','nick'].forEach(function(id){var e=document.getElementById(id);if(e)e.value='';});
+      toast('已清除，请重新输入账号昵称');};
+    btn.parentNode.insertBefore(f,btn.nextSibling);
+  }
+  var saved=false;
+  setInterval(function(){
+    try{
+      if(!saved&&window.me&&window.me.phase==='world'){
+        var o={};IDS.forEach(function(id){var e=document.getElementById(id);if(e)o[id]=e.value;});
+        o.auto=true;wr(o);saved=true;
+      }
+    }catch(e){}
+  },300);
+  if(s.auto&&s.aid&&s.nick){
+    setTimeout(function(){
+      try{var c=document.getElementById('connect');
+        if(c&&!(window.me&&window.me.phase==='world'))c.click();}catch(e){}
+    },650);
+  }
+})();
+
+/* ---------- C. 大地图自动缩放 + 双指 pinch ---------- */
+window.qm3hAutoFit=function(){
+  try{
+    var cv=document.getElementById('bmCanvas');if(!cv)return;
+    var rect=cv.getBoundingClientRect();
+    var W=cv.clientWidth||rect.width||800,H=cv.clientHeight||rect.height||520;
+    var rows=(window.mmRows?window.mmRows():300),cols=(window.mmCols?window.mmCols():400);
+    var arr=(window.me&&window.me.explored)||[];
+    var r0=rows,c0=cols,r1=0,c1=0,any=false;
+    for(var w=0;w<arr.length;w++){
+      var x=(arr[w]||0)>>>0;if(!x)continue;
+      for(var b=0;b<32;b++)if(x&(1<<b)){
+        var i=w*32+b,r=Math.floor(i/cols),c=i%cols;
+        if(r>=rows||c>=cols)continue;
+        any=true;if(r<r0)r0=r;if(r>r1)r1=r;if(c<c0)c0=c;if(c>c1)c1=c;
+      }
+    }
+    var z=10;
+    if(any){
+      var bw=Math.max(6,c1-c0+1),bh=Math.max(6,r1-r0+1);
+      if(bw>120||bh>120){        /* 探索范围过大：自动适配玩家附近 48×32 局部，仍以玩家为中心 */
+        z=Math.max(6,Math.min(18,Math.min(W/48,H/32)));
+      }else{
+        z=Math.max(6,Math.min(22,Math.min(W/bw,H/bh)));
+      }
+    }
+    if(typeof MM!=='undefined')MM.zoom=Math.round(z*10)/10;
+    if(window.mmCenter)window.mmCenter();
+    if(window.drawBig)window.drawBig();
+  }catch(e){}
+};
+if(window.openBigMap){
+  window.openBigMap=function(){
+    var el=document.getElementById('bigMap');if(!el)return;
+    el.style.display='';                 /* 清掉旧代码留下的 inline display:none */
+    el.classList.add('on');
+    if(typeof MM!=='undefined')MM.big=true;
+    if(typeof MM!=='undefined'&&!MM.inited){if(window.mmInitEvents)window.mmInitEvents();MM.inited=true;}
+    requestAnimationFrame(function(){requestAnimationFrame(function(){window.qm3hAutoFit();});});
+  };
+}
+if(window.mmInitEvents){
+  var _init=window.mmInitEvents;
+  window.mmInitEvents=function(){
+    _init();
+    var cv=document.getElementById('bmCanvas');if(!cv||cv.dataset.qm3hPinch)return;
+    cv.dataset.qm3hPinch='1';var pts={};
+    cv.addEventListener('pointerdown',function(e){pts[e.pointerId]={x:e.clientX,y:e.clientY};});
+    cv.addEventListener('pointermove',function(e){
+      if(!pts[e.pointerId])return;
+      pts[e.pointerId]={x:e.clientX,y:e.clientY};
+      var ids=Object.keys(pts);
+      if(ids.length===2){
+        var a=pts[ids[0]],b=pts[ids[1]],d=Math.hypot(a.x-b.x,a.y-b.y);
+        if(cv._lastD&&Math.abs(d-cv._lastD)>1){
+          var rect=cv.getBoundingClientRect();
+          if(window.mmZoom)window.mmZoom(d/cv._lastD,(a.x+b.x)/2-rect.left,(a.y+b.y)/2-rect.top);
+        }
+        cv._lastD=d;if(typeof MM!=='undefined')MM.drag=false;
+      }else cv._lastD=0;
+    });
+    ['pointerup','pointercancel','pointerleave'].forEach(function(t){
+      cv.addEventListener(t,function(e){delete pts[e.pointerId];cv._lastD=0;});
+    });
+  };
+}
+
+/* ---------- D. 背包格子化 ---------- */
+window.qm3hKmBadge=function(n){
+  var s=window.qm3hKmSlots?window.qm3hKmSlots():[];
+  var i=s.indexOf(n);if(i<0)return '';
+  return '<span class="km-slot-badge">'+(i===0?'核':'辅'+i)+'</span>';
+};
+window.qm3hBagOpen=function(){
+  var me=window.me;if(!me)return toast('未连接');
+  var list=(window.allItems?window.allItems(false):[]);
+  var h='<div class="kv">分类：全部 / 材料 / 食物 / 蛊虫 · <b>数量为 0 不显示</b> · 一横排 5 格</div>';
+  h+='<div class="bag-grid">';
+  if(!list.length)h+='<div class="km-qiao-empty">背包为空</div>';
+  list.forEach(function(it){
+    h+='<div class="bag-cell'+(it.gu?' gu':'')+'"'+(it.gu?' data-gu="'+esc(it.name)+'"':'')+'>'+
+      '<div class="bg-name">'+esc(it.name)+'</div>'+
+      '<div class="bg-num">×'+esc(it.num)+'</div>'+
+      '<div class="bg-cat">'+esc(it.cat)+'</div>'+
+      '<div class="bg-act">'+
+        (it.claim?'<button class="mini" data-claim="'+esc(it.name)+'">收入</button>':'')+
+        (it.drink?'<button class="mini" data-drink="1">饮用</button>':'')+
+      '</div></div>';
+  });
+  h+='</div>';
+  var rf=me.refining||[];
+  if(rf.length)h+='<div class="tnote"><b>历史炼化队列 '+rf.length+' 只</b>：'+
+    rf.map(function(x){return x.name+' 剩 '+Math.max(0,x.untilDays-(window.world?window.world.days:0)).toFixed(1)+' 天';}).join('、')+'</div>';
+  if(me.guRefine)h+='<div class="tnote"><b>炼化中：'+esc(me.guRefine.name)+'</b>（1 游戏日）</div>';
+  if(me.benming)h+='<div class="tnote">本命蛊：<b>'+esc(me.benming)+'</b></div>';
+  var rj=me.refineJobs||[];
+  if(rj.length)h+='<div class="tnote"><b>合炼中 '+rj.length+' 项</b>：'+rj.length+' 项进行中</div>';
+  var adv=me.adventure||{};
+  h+='<div class="tnote">冒险层：赶路 +'+(adv.moveBonus||0)+' 格 · 直达 '+(adv.canDirect?'有':'无')+
+    ' · 传信 '+(adv.canChat?'有':'无')+' · 延寿 '+(adv.lifeBonusDays||0)+' 天</div>';
+  h+='<button class="mini" id="bagFriends" style="margin-top:8px">好友 / 私聊</button>';
+  if(window.modal)window.modal('背 包',h);
+  var body=document.getElementById('mBody');if(!body)return;
+  body.querySelectorAll('[data-gu]').forEach(function(b){
+    b.onclick=function(e){
+      if(e.target.closest&&e.target.closest('button'))return;
+      if(window.showGuIntro)window.showGuIntro(b.getAttribute('data-gu'));
+    };});
+  body.querySelectorAll('[data-drink]').forEach(function(b){
+    b.onclick=function(){if(window.send)window.send({type:'drink'});if(window.closeModal)window.closeModal();};});
+  body.querySelectorAll('[data-claim]').forEach(function(b){
+    b.onclick=function(){if(window.send)window.send({type:'gu_claim',name:b.getAttribute('data-claim')});
+      if(window.closeModal)window.closeModal();};});
+  var bf=document.getElementById('bagFriends');
+  if(bf)bf.onclick=function(){if(window.openFriends)window.openFriends();};
+};
+try{var bb=document.getElementById('btnBag');if(bb)bb.onclick=window.qm3hBagOpen;}catch(e){}
+
+/* ---------- E. 杀招推演 ---------- */
+var KM={tab:'owned',target:0,sel:[],note:''};
+function kmMe(){return window.me||{};}
+window.qm3hKmSlots=function(){
+  var k=kmMe().killmove||{},a=(Array.isArray(k.aux)?k.aux:[]).slice(0,9);
+  while(a.length<9)a.push(null);
+  return [k.core||null].concat(a);
+};
+function kmUnlockedAux(){var z=Number(kmMe().zhuan||1);return z>=2?Math.min(9,z):0;}
+function kmUnlocked(){return kmUnlockedAux()>0?1+kmUnlockedAux():0;}
+function kmLabel(i){return i===0?'核心蛊':'辅助蛊';}
+function kmSlotName(i){return i===0?'核心蛊':'辅助蛊'+i;}
+function kmCircle(i,gu,unlocked){
+  var cls=(i===0?'km-core':'km-aux')+(unlocked?'':' locked')+(gu?' filled':'');
+  var pos=i===0?'':' style="left:'+(50+34*Math.cos((-90+(i-1)*40)*Math.PI/180)).toFixed(2)+
+    '%;top:'+(50+34*Math.sin((-90+(i-1)*40)*Math.PI/180)).toFixed(2)+'%"';
+  var h='<div class="'+cls+'" data-km="'+i+'"'+pos+'>'+
+    (i>0?'<span class="km-idx">'+i+'</span>':'')+
+    '<span class="km-lbl">'+kmLabel(i)+'</span>';
+  if(!unlocked)h+='<span class="km-gu">未解锁</span>';
+  else if(gu){h+='<span class="km-gu">'+esc(gu)+'</span>'+
+    '<button class="mini km-unload" data-km-unload="'+i+'">卸下</button>';}
+  else h+='<span class="km-gu">＋</span>';
+  return h+'</div>';
+}
+function kmRing(){
+  var slots=window.qm3hKmSlots(),ua=kmUnlockedAux();
+  var h='<div class="km-ring" id="kmRing">'+kmCircle(0,slots[0],true);
+  for(var i=1;i<=9;i++)h+=kmCircle(i,slots[i],i<=ua);
+  return h+'</div>';
+}
+function kmOwnedHTML(){
+  var slots=window.qm3hKmSlots(),ua=kmUnlockedAux();
+  var h='<div class="km-tip">杀招释放<b>默认不可用</b>，数值 / 合炼规则待定。当前只开放「推演装配」：'+
+    '放入杀招圆的蛊仍在空窍中，战斗时正常使用生效。</div>';
+  h+='<div class="km-list">';
+  var any=false;
+  for(var i=0;i<=ua;i++)if(slots[i]){any=true;
+    h+='<span>'+kmSlotName(i)+' <b>'+esc(slots[i])+'</b></span>';}
+  if(!any)h+='<span>尚未装配任何蛊</span>';
+  h+='</div>';
+  h+='<div class="km-tip" style="margin-top:6px">已解锁 <b>'+(ua+1)+'</b> 个圆（核心蛊 + '+ua+
+    ' 个辅助蛊）· '+(kmMe().zhuan||1)+' 转 · 每提升一转解锁 1 个辅助蛊</div>';
+  h+='<button class="btn km-btn-deduce" id="kmGoDeduce">杀 招 推 演</button>';
+  if(KM.note)h+='<div class="km-tip" style="margin-top:6px">'+esc(KM.note)+'</div>';
+  return h;
+}
+function kmDeduceHTML(){
+  var ua=kmUnlockedAux();
+  return '<div class="km-head"><span>点任意已解锁圆 → 打开空窍选择蛊虫</span>'+
+    '<span>已解锁 '+(ua+1)+' / 10</span></div>'+
+    kmRing()+
+    '<div class="km-foot"><span class="km-tip">核心蛊居中，九个辅助蛊环绕；'+
+    '二转默认开核心 + 2 辅助，每升一转 +1。</span>'+
+    '<button class="mini" id="kmBackOwned">返回</button></div>';
+}
+function kmRender(){
+  if(typeof window.modal!=='function')return;
+  var me=kmMe(),z=Number(me.zhuan||1);
+  var h='';
+  if(z<2){
+    h='<div class="km-tip" style="font-size:11px;line-height:1.8">杀招推演与释放需<b>至少二转实力</b>。<br>'+
+      '当前境界：'+esc(me.realm||'—')+'（'+z+' 转）。<br>杀招默认处于不可用状态。</div>';
+    if(KM.note)h+='<div class="km-tip">'+esc(KM.note)+'</div>';
+  }else{
+    h='<div class="km-tabbar"><button data-kmtab="owned" class="'+(KM.tab==='owned'?'on':'')+'">已有杀招</button>'+
+      '<button data-kmtab="deduce" class="'+(KM.tab==='deduce'?'on':'')+'">推演杀招</button></div>';
+    h+=(KM.tab==='owned'?kmOwnedHTML():kmDeduceHTML());
+  }
+  window.modal('杀 招 · 推 演',h);
+  var body=document.getElementById('mBody');if(!body)return;
+  body.querySelectorAll('[data-kmtab]').forEach(function(b){
+    b.onclick=function(){KM.tab=b.getAttribute('data-kmtab');kmRender();};});
+  var gd=document.getElementById('kmGoDeduce');
+  if(gd)gd.onclick=function(){KM.tab='deduce';kmRender();};
+  var bk=document.getElementById('kmBackOwned');
+  if(bk)bk.onclick=function(){KM.tab='owned';kmRender();};
+  body.querySelectorAll('[data-km]').forEach(function(c){
+    c.onclick=function(e){
+      if(e.target.closest&&e.target.closest('[data-km-unload]'))return;
+      var i=Number(c.getAttribute('data-km'));
+      if(c.classList.contains('locked')){toast('该辅助蛊尚未解锁',true);return;}
+      kmOpenQiao(i);
+    };});
+  body.querySelectorAll('[data-km-unload]').forEach(function(b){
+    b.onclick=function(e){e.stopPropagation();
+      var i=Number(b.getAttribute('data-km-unload'));
+      kmSetSlots(function(s){s[i]=null;return s;});
+    };});
+}
+window.u2KillOpen=function(){
+  KM.tab='owned';KM.note='';
+  if(window.send)window.send({type:'killmove_query'});
+  kmRender();
+};
+window.u2KillRender=function(){kmRender();};
+/* 兼容 u2OnMessage 收到 killmoves 时刷新 */
+window.qm3hKmNote=function(t){KM.note=t||'';
+  try{var m=document.getElementById('modal');
+    if(m&&m.classList.contains('on'))kmRender();}catch(e){}
+};
+function kmSetSlots(fn){
+  var s=window.qm3hKmSlots();s=fn(s);
+  var km={core:s[0],aux:s.slice(1,10)};
+  kmMe().killmove=km;
+  if(window.send)window.send({type:'killmove_set',slots:s});
+  KM.sel=[];kmCloseQiao();kmRender();
+  setTimeout(kmRender,420);
+}
+function kmCloseQiao(){var q=document.getElementById('kmQiao');if(q)q.classList.remove('on');}
+function kmOpenQiao(i){
+  KM.target=i;KM.sel=[];
+  var q=document.getElementById('kmQiao');
+  if(!q){q=document.createElement('div');q.id='kmQiao';document.body.appendChild(q);}
+  q.classList.add('on');kmQiaoRender();
+}
+function kmQiaoRender(){
+  var q=document.getElementById('kmQiao');if(!q)return;
+  var me=kmMe(),eq=(me.equipped||[]).slice(),slots=window.qm3hKmSlots(),ua=kmUnlockedAux();
+  var filled=0,empty=[];
+  for(var i=0;i<=ua;i++){if(slots[i])filled++;else empty.push(i);}
+  var lim=kmUnlocked();
+  var h='<div class="km-qiao-box"><div class="km-qiao-head">空 窍 · 选择杀招蛊（浮层置顶）</div>'+
+    '<div class="km-qiao-hint">'+
+    '点击蛊虫按选择顺序标记 ①②③…；最多 <b>'+lim+'</b> 只（当前已解锁 '+kmUnlocked()+' 圆）。'+
+    '确认后按顺位放入空的已解锁圆；已有蛊的圆顺位后推。<br>'+
+    '本次目标：<b>'+kmSlotName(KM.target)+'</b>'+(slots[KM.target]?'（已有 '+esc(slots[KM.target])+'）':'（空）')+
+    ' · 已选 <b>'+KM.sel.length+'</b> 只</div>'+
+    '<div class="km-qiao-grid">';
+  if(!eq.length)h+='<div class="km-qiao-empty">空窍里还没有蛊虫，请先在空窍面板放入已炼化的蛊</div>';
+  eq.forEach(function(n){
+    var k=KM.sel.indexOf(n),on=k>=0;
+    h+='<div class="km-qiao-cell'+(on?' sel':'')+'" data-kmg="'+esc(n)+'">'+
+      (on?'<span class="km-mark">'+(k+1)+'</span>':'')+
+      '<span>'+esc(n)+'</span><span class="kc-sub">'+(n===me.benming?'本命蛊':'空窍中')+'</span></div>';
+  });
+  h+='</div><div class="km-qiao-foot">'+
+    '<div><button class="mini" id="kmCancel">取消</button>'+
+    (slots[KM.target]?'<button class="mini" id="kmUnloadHere" style="margin-left:6px;color:#e4b3a8">卸下此蛊</button>':'')+'</div>'+
+    '<div><span class="km-tip" id="kmSeqHint"></span> '+
+    '<button class="mini km-confirm" id="kmConfirm">确认（'+KM.sel.length+' 只）</button></div>'+
+    '</div></div>';
+  q.innerHTML=h;
+  var hint=document.getElementById('kmSeqHint');
+  if(hint){
+    var parts=KM.sel.map(function(n,k){return (k<empty.length?kmSlotName(empty[k]):'—')+'→'+n;});
+    hint.textContent=parts.length?parts.join(' · '):'未选择';
+  }
+  q.querySelectorAll('[data-kmg]').forEach(function(c){
+    c.onclick=function(){
+      var n=c.getAttribute('data-kmg'),k=KM.sel.indexOf(n);
+      if(k>=0)KM.sel.splice(k,1);
+      else if(KM.sel.length>=lim){toast('最多只能选 '+lim+' 只（已解锁圆数量）',true);return;}
+      else KM.sel.push(n);
+      kmQiaoRender();
+    };});
+  var c1=document.getElementById('kmCancel');if(c1)c1.onclick=kmCloseQiao;
+  var c2=document.getElementById('kmUnloadHere');
+  if(c2)c2.onclick=function(){var i=KM.target;kmSetSlots(function(s){s[i]=null;return s;});};
+  var c3=document.getElementById('kmConfirm');
+  if(c3)c3.onclick=function(){
+    if(!KM.sel.length){toast('请先选择至少一只蛊',true);return;}
+    var extra=Math.max(0,KM.sel.length-empty.length);
+    if(extra)toast('只有 '+empty.length+' 个空圆，多余 '+extra+' 只未放入',true);
+    kmSetSlots(function(s){
+      for(var k=0;k<Math.min(KM.sel.length,empty.length);k++)s[empty[k]]=KM.sel[k];
+      return s;});
+  };
+}
+/* 杀招圆/空窍浮层统一事件委托（modal 重绘后仍生效） */
+document.addEventListener('click',function(e){
+  var t=e.target;if(!t||!t.closest)return;
+  var un=t.closest('[data-km-unload]');
+  if(un){e.stopPropagation();return;}
+  if(t.closest('#kmQiao'))return;
+  var c=t.closest('.km-core,.km-aux');
+  if(c){ /* kmRender 里已绑定，这里只兜底 */ }
+},true);
+
+/* ---------- F. 空窍面板徽章（杀招蛊也在人物面板空窍中显示） ---------- */
+try{
+  var qb=document.getElementById('qiaoBtn');
+  if(qb){var _old=qb.onclick;qb.onclick=function(){if(_old)_old();
+    setTimeout(function(){
+      var body=document.getElementById('mBody');if(!body)return;
+      body.querySelectorAll('.slot.filled').forEach(function(sl){
+        var sp=sl.querySelector('span:not(.bm-badge):not(.km-slot-badge)');
+        if(!sp)return;var n=(sp.textContent||'').trim();
+        var b=window.qm3hKmBadge(n);
+        if(b&&!sl.querySelector('.km-slot-badge'))sl.insertAdjacentHTML('afterbegin',b);
+      });
+    },60);
+  };}
+}catch(e){}
 })();
 </script>
 

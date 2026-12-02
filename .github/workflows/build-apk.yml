@@ -1,4 +1,4 @@
-name: 蛊仙传 · 安卓联机版 APK（3g 版本契约）
+name: 蛊仙传 · 安卓联机版 APK（3h 版本契约）
 
 on:
   push:
@@ -18,9 +18,9 @@ jobs:
 
     steps:
       - name: 检出工程
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      # 3g：不再假设「仓库根 = Android 工程根」。快照仓库、独立安卓仓库都能出包。
+      # 3h：不再假设「仓库根 = Android 工程根」。快照仓库、独立安卓仓库都能出包。
       - name: 定位 Android 工程根
         id: dir
         run: |
@@ -34,7 +34,7 @@ jobs:
           echo "::error::找不到 Android 工程根（需同时有 gradlew 与 settings.gradle）"
           exit 1
 
-      # 3g：出包前先证明「APK 里的前端 == BUILD_ID.json == gradle 版本」，不一致直接失败。
+      # 3h：出包前先证明「APK 里的前端 == BUILD_ID.json == gradle 版本」，不一致直接失败。
       - name: 版本契约校验
         env:
           D: ${{ steps.dir.outputs.dir }}
@@ -46,7 +46,7 @@ jobs:
           client = os.path.join(d, 'app/src/main/assets/client.html')
           gp = os.path.join(d, 'gradle.properties')
           if not os.path.exists(bidf):
-              sys.exit('::error::缺 BUILD_ID.json —— 安卓包不是 3g')
+              sys.exit('::error::缺 BUILD_ID.json —— 安卓包不是 3h')
           bid = json.load(open(bidf, encoding='utf-8'))['build_id']
           h = open(client, encoding='utf-8').read()
           m = re.search(r"window\.QM_BUILD_ID='([^']+)'", h)
@@ -64,7 +64,7 @@ jobs:
           PY
 
       - name: JDK 17（AGP 8.x 要求）
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -85,7 +85,7 @@ jobs:
           "$SDK" --install "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
       - name: Gradle Wrapper 缓存
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: 解析服务器地址（手动输入 > 仓库变量 > gradle.properties）
         env:
@@ -107,7 +107,7 @@ jobs:
           ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: 上传 debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: 蛊仙传-联机版-debug
           path: ${{ steps.dir.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
@@ -131,7 +131,7 @@ jobs:
 
       - name: 上传 release APK
         if: ${{ env.HAS_SIGNING == 'true' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: 蛊仙传-联机版-release
           path: ${{ steps.dir.outputs.dir }}/app/build/outputs/apk/release/app-release.apk
@@ -139,4 +139,4 @@ jobs:
 
       - name: 提示
         if: ${{ env.HAS_SIGNING != 'true' }}
-        run: echo "::notice::未配置签名 Secrets，本次只产出 debug APK（同样可直接安装）。"
+        run: echo "未配置签名 Secrets，本次只产出 debug APK（同样可直接安装）。"
