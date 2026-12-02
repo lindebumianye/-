@@ -62,8 +62,8 @@ public class MainActivity extends Activity {
         s.setAllowFileAccessFromFileURLs(false);
         s.setAllowUniversalAccessFromFileURLs(false);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        // 页面是 http 虚拟域：连 ws:// 内网服不算混合内容；连 wss:// 是安全升级。
-        // 两者都放行，避免不同服务器地址下出现「连接错误」却查不出原因。
+        // 页面是 http 虚拟域：明文 WebSocket 与 TLS WebSocket 都放行，
+        // 避免不同服务器地址下出现「连接错误」却查不出原因。
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setUserAgentString(s.getUserAgentString() + " QingMao/" + BuildConfig.QM_APP_VERSION);
 

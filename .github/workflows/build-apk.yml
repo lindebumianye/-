@@ -1,4 +1,4 @@
-name: 蛊仙传 · 安卓联机版 APK（3l 版本契约）
+name: 蛊仙传 · 安卓联机版 APK（3m 版本契约）
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       server_url:
-        description: '写死的服务器地址；留空则用 gradle.properties 里的 QM_SERVER_URL'
+        description: '服务器地址；留空用 gradle.properties。禁用旧域名/内网/回环/TLS'
         required: false
         default: ''
 
@@ -20,7 +20,7 @@ jobs:
       - name: 检出工程
         uses: actions/checkout@v6
 
-      # 3l：不再假设「仓库根 = Android 工程根」。快照仓库、独立安卓仓库都能出包。
+      # 3m：不再假设「仓库根 = Android 工程根」。快照仓库、独立安卓仓库都能出包。
       - name: 定位 Android 工程根
         id: dir
         run: |
@@ -34,7 +34,7 @@ jobs:
           echo "::error::找不到 Android 工程根（需同时有 gradlew 与 settings.gradle）"
           exit 1
 
-      # 3l：出包前先证明「APK 里的前端 == BUILD_ID.json == gradle 版本」，不一致直接失败。
+      # 3m：出包前先证明「APK 里的前端 == BUILD_ID.json == gradle 版本」，不一致直接失败。
       - name: 版本契约校验
         env:
           D: ${{ steps.dir.outputs.dir }}
@@ -46,7 +46,7 @@ jobs:
           client = os.path.join(d, 'app/src/main/assets/client.html')
           gp = os.path.join(d, 'gradle.properties')
           if not os.path.exists(bidf):
-              sys.exit('::error::缺 BUILD_ID.json —— 安卓包不是 3l')
+              sys.exit('::error::缺 BUILD_ID.json —— 安卓包不是 3m')
           bid = json.load(open(bidf, encoding='utf-8'))['build_id']
           h = open(client, encoding='utf-8').read()
           m = re.search(r"window\.QM_BUILD_ID='([^']+)'", h)
@@ -58,9 +58,16 @@ jobs:
           if ('QM_APP_VERSION=' + bid) not in g:
               sys.exit('::error::gradle.properties 的 QM_APP_VERSION 不是 ' + bid)
           for k in ('id="qm3bCss"', 'id="qm3bJs"', 'id="chatCard"', 'bindWorldButtons',
-              'gu_refine', 'id="qm3lCss"', 'id="qm3lJs"', 'killmove_deduce_start'):
+              'gu_refine', 'id="qm3mCss"', 'id="qm3mJs"', 'killmove_deduce_start'):
               if k not in h:
                   sys.exit('::error::assets/client.html 缺 3b 功能标记：' + k)
+          if not re.search(r'ws://8\.138\.91\.66:8787', h):
+              sys.exit('::error::assets/client.html 未写入定版公网地址')
+          if re.search(r'ws://(?!8\.138\.91\.66:8787)[A-Za-z0-9]', h):
+              sys.exit('::error::assets/client.html 混入其它 ws:// 地址')
+          mf = os.path.join(d, 'app/src/main/AndroidManifest.xml')
+          if 'android:usesCleartextTraffic="true"' not in open(mf, encoding='utf-8').read():
+              sys.exit('::error::Manifest 未写死 usesCleartextTraffic=true')
           print('版本契约通过：', bid)
           PY
 
