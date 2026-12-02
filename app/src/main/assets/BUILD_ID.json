@@ -1,8 +1,8 @@
 {
-  "build_id": "3h",
+  "build_id": "3j",
   "app": "蛊仙传",
-  "server_pkg": "青茅山_v3h.zip",
-  "android_pkg": "安卓_v3h.zip",
+  "server_pkg": "青茅山_v3j.zip",
+  "android_pkg": "安卓_v3j.zip",
   "required_intents": [
     "stall_list",
     "stall_add",
@@ -17,7 +17,11 @@
     "friend_accept",
     "friend_reject",
     "chat",
-    "killmove_set"
+    "killmove_set",
+    "killmove_deduce_start",
+    "killmove_name",
+    "killmove_delete",
+    "gu_craft"
   ],
-  "说明": "3h：Actions 警告清理 / 战斗全屏强约束 / 切磋双向退出 / 好友私聊不限距离 / 大地图自动缩放 + pinch / 背包 5 格一排 / 登录记忆 / 杀招推演装配。"
+  "说明": "3j：空窍主入口「合炼」玉盘 / 接 3c-3 自创蛊算法 / 自创蛊与合炼双通道联动 / 产物可回炉·入空窍·战斗。"
 }
