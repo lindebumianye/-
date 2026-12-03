@@ -1,4 +1,4 @@
-name: 蛊仙传 · 安卓联机版 APK（3m 版本契约）
+name: 蛊仙传 · 安卓联机版 APK（v0.1.0 热更新底座）
 
 on:
   push:
@@ -58,7 +58,8 @@ jobs:
           if ('QM_APP_VERSION=' + bid) not in g:
               sys.exit('::error::gradle.properties 的 QM_APP_VERSION 不是 ' + bid)
           for k in ('id="qm3bCss"', 'id="qm3bJs"', 'id="chatCard"', 'bindWorldButtons',
-              'gu_refine', 'id="qm3mCss"', 'id="qm3mJs"', 'killmove_deduce_start'):
+              'gu_refine', 'id="qm3mCss"', 'id="qm3mJs"', 'id="qm010Css"',
+              'id="qm010Js"', 'gift_open', 'killmove_deduce_start'):
               if k not in h:
                   sys.exit('::error::assets/client.html 缺 3b 功能标记：' + k)
           if not re.search(r'ws://8\.138\.91\.66:8787', h):
@@ -68,6 +69,16 @@ jobs:
           mf = os.path.join(d, 'app/src/main/AndroidManifest.xml')
           if 'android:usesCleartextTraffic="true"' not in open(mf, encoding='utf-8').read():
               sys.exit('::error::Manifest 未写死 usesCleartextTraffic=true')
+          main_java = os.path.join(d, 'app/src/main/java/com/tencent/qingmao/MainActivity.java')
+          mj = open(main_java, encoding='utf-8').read()
+          for k in ('SHA256withRSA', 'shouldInterceptRequest', 'hotfixHealthy', 'HOTFIX_PUB'):
+              if k not in mj:
+                  sys.exit('::error::MainActivity 缺热更新底座：' + k)
+          if 'java.util.Base64' in mj:
+              sys.exit('::error::MainActivity 误用 java.util.Base64（minSdk24 不支持）')
+          for k in ('mipmap-hdpi/ic_launcher.png',):
+              if not os.path.exists(os.path.join(d, 'app/src/main/res', k)):
+                  sys.exit('::error::缺 App 图标：' + k)
           print('版本契约通过：', bid)
           PY
 
