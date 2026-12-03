@@ -4,6 +4,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- ===== D 档 / 6b：前台保活 ===== -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Android 14 (API 34) 起，dataSync 类型的前台服务必须显式申请对应权限 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Android 13 (API 33) 起，常驻通知需要通知权限；拒绝授权不影响服务运行 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- 3m 云地址定版：ws:// 明文，Android 9+ 默认拦截，必须写死 true -->
     <application
         android:allowBackup="false"
@@ -25,5 +32,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- D 档 / 6b：只保活进程与显示常驻通知，不持有 WebView、不碰游戏状态。
+             服务随 MainActivity 启停，不开机自启；START_STICKY + 服务端 grace 双兜底。 -->
+        <service
+            android:name=".QmForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>
