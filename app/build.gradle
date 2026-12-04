@@ -89,4 +89,6 @@ dependencies {
     // TapSDK 统一基础模块：登录 / 内购等后续服务共用同一份基础初始化。
     // 中国区域用 open.tapapis.cn；产物来自 settings.gradle 里配置的官方 Maven。
     implementation 'com.taptap.sdk:tap-core:4.11.3'
+    // 官方 v4「Android SDK 开发指南」：登录功能需 tap-login 模块（tap-core 只是基础）。
+    implementation 'com.taptap.sdk:tap-login:4.11.3'
 }

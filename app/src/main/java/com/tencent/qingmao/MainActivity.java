@@ -97,6 +97,8 @@ public class MainActivity extends Activity {
     private static final String K_APPLIED = "applied";
     private static final String K_PENDING = "pending_verify";
     private static final String K_STATUS = "status";
+    /** Tap v4 闭环：记录上次运行过的 versionCode，原生升级后强制回退内置前端 */
+    private static final String K_NATIVE_CODE = "native_code";
     /** D 档：服务端下发（RSA 签名清单内）覆盖编译期默认值 */
     private static final String K_SERVER_URL = "qm_server_url";
     private static final String K_INVITE_CODE = "qm_invite_code";
@@ -175,6 +177,23 @@ public class MainActivity extends Activity {
             prefs.edit().remove(K_APPLIED).putBoolean(K_PENDING, false)
                     .putString(K_STATUS, "上一版热更异常，已回退内置版本").apply();
             hotfixStatus = "已回退内置版本（上版异常）";
+        }
+        // ===== Tap v4 闭环：原生升级后强制回退 APK 内置前端 =====
+        // 本轮按发布边界不 bump 热更（线上仍 v0.1.5），但 APK 内置 client.html 已换成
+        // 「整包 Access Token」新前端。若手机里还留着旧 v0.1.5 热更缓存，
+        // checkHotfix 会因 ver.equals(applied0) 直接 return，WebView 会一直加载旧前端，
+        // 点 Tap 登录仍会看到 pending 降级。这里只在 versionCode 变大时清一次：
+        //  · 老包 code 17 没有这段逻辑，照常用它自己的热更（验收判据 7）
+        //  · 新包回退内置后，checkHotfix 的「ver <= 内置版本」分支会跳过下载
+        //  · 线上 hotfix/、manifest.json、v0.1.5.zip 一行都不用动
+        int lastNative = prefs.getInt(K_NATIVE_CODE, 0);
+        if (lastNative < BuildConfig.VERSION_CODE) {
+            deleteDir(currentDir());
+            prefs.edit().remove(K_APPLIED)
+                    .putBoolean(K_PENDING, false)
+                    .putInt(K_NATIVE_CODE, BuildConfig.VERSION_CODE)
+                    .putString(K_STATUS, "原生升级后回退内置版本").apply();
+            hotfixStatus = "内置版本（原生升级后重置）";
         }
         String applied = prefs.getString(K_APPLIED, "");
         if (!applied.isEmpty()) { hotfixVersion = applied; hotfixStatus = "热更 " + applied; }

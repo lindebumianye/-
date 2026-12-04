@@ -4249,6 +4249,14 @@ $('#connect').onclick=()=>{
   try{ sock=new WebSocket(url); }catch(e){ return toast('地址非法'); }
   $('#status').textContent='连接中…';
   sock.onopen=()=>{
+    /* v0.1.5 Tap：整包预握手优先。未登录态直接发 tap_login，
+       不经 window.send 的意图队列（否则等不到 snapshot，形成死锁）。 */
+    if(window.__QM_TAP_PKT){
+      const pkt=window.__QM_TAP_PKT; window.__QM_TAP_PKT=null;
+      try{ sock.send(JSON.stringify(Object.assign({event_id:eid()},pkt))); }catch(e){}
+      $('#status').textContent='已连接 · 校验 TapTap 身份…';
+      return;
+    }
     const nick=$('#nick').value.trim(), aid=$('#aid').value.trim(),
           passEl=$('#pass'), pass=passEl?passEl.value:'';
     if(!aid){ $('#status').textContent='请填写账号'; return toast('请填写账号（2~20 字）',true); }
@@ -8281,7 +8289,7 @@ function open(){
   var u=$('url')?String($('url').value||'').trim():'';
   if(!u)u='ws://8.138.91.66:8787';
   var h=helloObj();
-  if(!h.account_id){paint('bad','缺少账号 · 点此重试');NET.stopped=true;return;}
+  if(!h.account_id&&!window.__QM_TAP_PKT){paint('bad','缺少账号 · 点此重试');NET.stopped=true;return;}
   var ws;
   try{ws=new WebSocket(u);}catch(err){schedule();return;}
   try{sock=ws;}catch(err){}       /* 同步全局词法变量，供其它脚本里的 send 判定 */
@@ -8289,6 +8297,11 @@ function open(){
   ws.onmessage=wrapMsg;
   ws.onopen=function(){
     NET.handshakeAt=Date.now();
+    if(window.__QM_TAP_PKT){
+      var pkt=window.__QM_TAP_PKT; window.__QM_TAP_PKT=null;
+      try{ws.send(JSON.stringify(Object.assign({event_id:eid()},pkt)));}catch(err){}
+      return;
+    }
     try{ws.send(JSON.stringify(Object.assign({event_id:eid()},h)));}catch(err){}
   };
   ws.onclose=function(){lost(ws);};
@@ -8950,16 +8963,15 @@ function initUI(){
     hint('TapTap 登录暂不可用（凭证未配置或初始化未完成），请使用应用内账号。');
     openSelf();return;
   }
-  /* 静默登录：本机登录态有效 → 免登录界面；失效则展示登录页，不自动重试 */
+  /* 静默登录：SDK 本机登录态有效 → 自动无感重新取一次最新 Access Token。
+     不缓存 token、不填表单点 hello（Tap 账号无密码，会卡在密码校验）；
+     统一走 tap_login 闭环，仍由服务端自行换 openid。 */
   var silent=call('tapSilentReady',false)===true;
   var cached='';
   try{cached=localStorage.getItem('qm_tap_account_id')||'';}catch(e){}
   if(silent&&cached){
-    var aid=document.getElementById('aid');
-    if(aid){aid.value=cached;aid.dispatchEvent(new Event('input',{bubbles:true}));}
-    hint('已恢复上次登录态');
-    var btn=document.getElementById('connect');
-    if(btn)setTimeout(function(){try{btn.click();}catch(e){}},60);
+    hint('已恢复上次登录态，正在校验…');
+    setTimeout(function(){try{NAT.tapLogin('basic_info');}catch(e){fail(0,'静默登录异常');}},60);
     return;
   }
   if(silent&&!cached){ try{NAT.tapClearSession();}catch(e){} }  /* 清态，展示登录页 */
@@ -8977,11 +8989,12 @@ function fail(code,msg){
   openSelf();
 }
 
-/* 原生回调入口（TapBridge.tapLogin 调 evaluateJavascript） */
+/* 原生回调入口（TapBridge.tapLogin 调 evaluateJavascript）。
+   token 是 Access Token **整包 JSON 字符串**，不是单个 access_token 值。 */
 window.QM_TAP_RESULT=function(state,code,msg,token,scopes,openid,unionid){
   try{
     var st=String(state||'');
-    if(st==='PENDING_OFFICIAL_DOC'){
+    if(st==='PENDING_OFFICIAL_DOC'){   /* 旧占位包兜底 */
       hint('TapTap 登录尚待官方登录章节核对完成，已为你保留应用内账号入口。');
       openSelf();return;
     }
@@ -8990,33 +9003,68 @@ window.QM_TAP_RESULT=function(state,code,msg,token,scopes,openid,unionid){
       else fail(code,msg||st);
       openSelf();return;
     }
-    /* 成功：scopes 以实际返回为准，不假设；只把 Access Token 交给服务端，
-       绝不自己把 openid 当账号。服务端自行换 openid 并查 account_map。 */
-    var s=String(scopes||'');
-    if(s){try{NAT.markSilent?NAT.markSilent(s):null;}catch(e){}}
-    hint('身份已获取，正在同步游戏账号…');
+    var j=null;
+    try{ j=JSON.parse(String(token||'')); }catch(e){ j=null; }
+    if(!j||!j.kid||!j.mac_key){fail(0,'身份数据不完整');return;}
+    /* 只把整包交给服务端；openid/unionid 一律不用，服务端自行向平台换回。
+       scopes 以 SDK 实际返回为准，不假设申请了就一定有。 */
+    var pkt={type:'tap_login',kid:String(j.kid),token_type:String(j.token_type||''),
+      mac_key:String(j.mac_key),mac_algorithm:String(j.mac_algorithm||''),
+      scopes:j.scopes||[],client_id:String(j.client_id||''),
+      requested_scope:'basic_info'};
+    window.__QM_TAP_PKT=pkt;
+    var b=document.getElementById('connect');
+    if(!b){fail(0,'登录入口不可用');return;}
+    /* 自建入口被折叠隐藏时，.click() 的事件派发可能被页面其它全局 click 监听干扰；
+       直接调用 onclick 更稳（8339 的 NET 包装内部也是 orig.call(this)，语义一致）。 */
     try{
-      if(typeof window.send==='function')window.send({
-        type:'tap_login',access_token:String(token||''),scopes:s,
-        requested_scope:'basic_info'});
-    }catch(e){fail(0,'发送登录请求失败');}
+      if(typeof b.onclick==='function')b.onclick.call(b);
+      else b.click();
+    }catch(e){ fail(0,'连接失败');return; }
+    setTimeout(hookAck,0);           /* 挂 ack 监听，不覆盖既有 onmessage 链 */
+    hint('身份已获取，正在连接并校验…');
   }catch(e){fail(0,String(e&&e.message||'回调异常'));}
 };
 
-/* 服务端 tap_login_ack：映射回既有 accountId 后走原有 hello。
-   fallback=true 表示出网/适配层降级 → 落自建入口，不白屏。 */
+/* 独立 addEventListener('message') 收 tap_login_ack，不碰原 onmessage / NET.wrapMsg */
+function hookAck(){
+  var s=(typeof sock!=='undefined')?sock:null;
+  if(!s||s.__qmTapHooked)return;
+  s.__qmTapHooked=true;
+  try{
+    s.addEventListener('message',function(e){
+      try{
+        var m=JSON.parse(e.data);
+        if(m&&m.type==='tap_login_ack'&&window.QM_TAP_LOGIN_ACK)window.QM_TAP_LOGIN_ACK(m);
+      }catch(x){}
+    });
+  }catch(e){}
+}
+
+/* 服务端 tap_login_ack：会话已由服务端在 tap_login 里直接建立（build + snapshot 已下发）。
+   fallback=true 表示平台拒绝/出网异常 → 清本地登录态，落自建入口，不白屏。 */
 window.QM_TAP_LOGIN_ACK=function(m){
   try{
     if(!m)return;
     if(m.ok&&m.accountId){
-      try{localStorage.setItem('qm_tap_account_id',String(m.accountId));}catch(e){}
-      var aid=document.getElementById('aid');
-      if(aid){aid.value=String(m.accountId);aid.dispatchEvent(new Event('input',{bubbles:true}));}
-      hint('已绑定游戏账号（原有存档与历史记录保持不变）');
-      var b=document.getElementById('connect');
-      if(b)setTimeout(function(){try{b.click();}catch(e){}},60);
+      /* 只回填表单供断线重连 hello 使用，绝不再点 connect（避免二次 hello 顶号） */
+      try{
+        localStorage.setItem('qm_tap_account_id',String(m.accountId));
+        localStorage.setItem('qm_tap_nick',String(m.nick||''));
+        localStorage.setItem('qm_tap_code',String(m.code||''));
+      }catch(e){}
+      var set=function(id,v){var e=document.getElementById(id);if(e){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));}};
+      set('aid',String(m.accountId)); set('nick',String(m.nick||'')); set('code',String(m.code||''));
+      hint(m.created?'TapTap 建号成功 · 原有存档与历史记录保持不变':'已绑定游戏账号 · 原有存档与历史记录保持不变');
     }else{
-      hint('TapTap 身份暂未绑定成功（'+String(m.reason||'降级')+'），可使用应用内账号。');
+      /* 判据 6：失效 Token 清登录态，避免下次静默又拿失效态重试 */
+      try{NAT.tapClearSession();}catch(e){}
+      try{
+        localStorage.removeItem('qm_tap_account_id');
+        localStorage.removeItem('qm_tap_nick');
+        localStorage.removeItem('qm_tap_code');
+      }catch(e){}
+      hint('TapTap 身份暂未绑定成功（'+String(m.reason||'降级')+'），已为你保留应用内账号入口。');
       openSelf();
     }
   }catch(e){openSelf();}

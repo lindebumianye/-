@@ -44,7 +44,9 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os, re, sys
+          print('[QM_CI_FIX_2] 校验脚本已更新；看不到这一行 = 本次 run 用的是旧 workflow')
           d = os.environ['D']
+          print('[QM_CI_FIX_2] 工程根 =', d)
           bidf = os.path.join(d, 'app/src/main/assets/BUILD_ID.json')
           client = os.path.join(d, 'app/src/main/assets/client.html')
           gp = os.path.join(d, 'gradle.properties')
@@ -70,8 +72,9 @@ jobs:
           if re.search(r'ws://(?!8\.138\.91\.66:8787)[A-Za-z0-9]', h):
               sys.exit('::error::assets/client.html 混入其它 ws:// 地址')
           mf = os.path.join(d, 'app/src/main/AndroidManifest.xml')
-          if 'android:usesCleartextTraffic="true"' not in open(mf, encoding='utf-8').read():
-              sys.exit('::error::Manifest 未写死 usesCleartextTraffic=true')
+          mfs = open(mf, encoding='utf-8').read()
+          if 'android:usesCleartextTraffic="true"' not in mfs:
+              sys.exit('::error::Manifest 未写死 usesCleartextTraffic=true（路径：' + mf + '）')
           main_java = os.path.join(d, 'app/src/main/java/com/tencent/qingmao/MainActivity.java')
           mj = open(main_java, encoding='utf-8').read()
           for k in ('SHA256withRSA', 'shouldInterceptRequest', 'hotfixHealthy', 'HOTFIX_PUB'):
@@ -104,8 +107,8 @@ jobs:
           for k in ('FOREGROUND_SERVICE"', 'FOREGROUND_SERVICE_DATA_SYNC',
                     'POST_NOTIFICATIONS', 'android:name=".QmForegroundService"',
                     'foregroundServiceType="dataSync"'):
-              if k not in mf:
-                  sys.exit('::error::Manifest 缺 6b 权限/服务声明：' + k)
+              if k not in mfs:
+                  sys.exit('::error::Manifest 缺 6b 权限/服务声明：' + k + '（路径：' + mf + '）')
           st = open(os.path.join(d, 'app/src/main/res/values/strings.xml'), encoding='utf-8').read()
           if 'keepalive_title' not in st:
               sys.exit('::error::strings.xml 缺前台服务通知文案')
@@ -192,7 +195,7 @@ jobs:
                   sys.exit('::error::TapBridge 缺官方初始化/适配层标记：' + k)
           for k in ('runPrivacyGate', 'loadGame', 'showIntegrityErrorPage',
                     'TapBridge.initOnce', 'PrivacyGate.show', 'privacyAccepted()',
-                    'tapLogin(', 'handleTapLogin'):
+                    'tapLogin(', 'QM_TAP_RESULT'):
               if k not in mj:
                   sys.exit('::error::MainActivity 缺隐私门控/登录桥：' + k)
           if mj.find('private void loadGame()') > mj.find('web.loadUrl(BASE'):
