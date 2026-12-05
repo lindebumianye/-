@@ -1,4 +1,4 @@
-package com.tencent.qingmao;
+package game.taptap.gxz;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;

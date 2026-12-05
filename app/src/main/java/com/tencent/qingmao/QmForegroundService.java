@@ -1,4 +1,4 @@
-package com.tencent.qingmao;
+package game.taptap.gxz;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -31,7 +31,7 @@ public class QmForegroundService extends Service {
 
     public static final String CHANNEL_ID = "qm_keepalive";
     public static final int NOTIF_ID = 1701;
-    public static final String ACTION_STOP = "com.tencent.qingmao.STOP_KEEPALIVE";
+    public static final String ACTION_STOP = "game.taptap.gxz.STOP_KEEPALIVE";
 
     @Override
     public void onCreate() {

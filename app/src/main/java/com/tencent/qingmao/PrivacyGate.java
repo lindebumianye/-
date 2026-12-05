@@ -1,4 +1,4 @@
-package com.tencent.qingmao;
+package game.taptap.gxz;
 
 import android.app.Activity;
 import android.app.AlertDialog;
