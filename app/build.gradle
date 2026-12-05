@@ -33,11 +33,11 @@ def ksFile = System.getenv('QM_KEYSTORE_FILE')
 def hasKeystore = ksFile && file(ksFile).exists()
 
 android {
-    namespace 'com.tencent.qingmao'
+    namespace 'game.taptap.gxz'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.tencent.qingmao'
+        applicationId 'game.taptap.gxz'
         minSdk 24
         targetSdk 35
         versionCode appVersionCode

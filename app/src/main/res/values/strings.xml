@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">蛊仙传</string>
+    <string name="app_name">蛊仙传（TapTap 测试版）</string>
 
     <!-- D 档 / 6b 前台保活通知（低调、常驻、点开回游戏） -->
     <string name="keepalive_channel_name">在线保活</string>
