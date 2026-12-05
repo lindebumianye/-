@@ -2,7 +2,7 @@ name: 蛊仙传 · 安卓联机版 APK（v0.1.0 热更新底座）
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, rename-gamepkg]
   workflow_dispatch:
     inputs:
       server_url:
