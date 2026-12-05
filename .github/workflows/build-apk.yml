@@ -1,12 +1,12 @@
-﻿name: 铔婁粰浼?路 瀹夊崜鑱旀満鐗?APK锛坴0.1.0 鐑洿鏂板簳搴э級
+name: 蛊仙传 · 安卓联机版 APK（v0.1.0 热更新底座）
 
 on:
   push:
-    branches: [main, rename-gamepkg]
+    branches: [main, master]
   workflow_dispatch:
     inputs:
       server_url:
-        description: '鏈嶅姟鍣ㄥ湴鍧€锛涚暀绌虹敤 gradle.properties銆傜鐢ㄦ棫鍩熷悕/鍐呯綉/鍥炵幆/TLS'
+        description: '服务器地址；留空用 gradle.properties。禁用旧域名/内网/回环/TLS'
         required: false
         default: ''
 
@@ -15,144 +15,153 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HAS_SIGNING: ${{ secrets.QM_KEYSTORE_BASE64 != '' }}
-      # Tap Client ID / Token 鍙蛋 CI Secrets锛岀粷涓嶅啓杩涗粨搴撴枃浠?
+      # Tap Client ID / Token 只走 CI Secrets，绝不写进仓库文件
       TAP_CLIENT_ID: ${{ secrets.TAP_CLIENT_ID }}
       TAP_CLIENT_TOKEN: ${{ secrets.TAP_CLIENT_TOKEN }}
 
     steps:
-      - name: 妫€鍑哄伐绋?
+      - name: 检出工程
         uses: actions/checkout@v6
 
-      # 3m锛氫笉鍐嶅亣璁俱€屼粨搴撴牴 = Android 宸ョ▼鏍广€嶃€傚揩鐓т粨搴撱€佺嫭绔嬪畨鍗撲粨搴撻兘鑳藉嚭鍖呫€?
-      - name: 瀹氫綅 Android 宸ョ▼鏍?
+      # 3m：不再假设「仓库根 = Android 工程根」。快照仓库、独立安卓仓库都能出包。
+      - name: 定位 Android 工程根
         id: dir
         run: |
-          for d in . 闈掕寘灞卞畨鍗?闈掕寘灞?android; do
+          for d in . 青茅山安卓 青茅山/android; do
             if [ -f "$d/gradlew" ] && [ -f "$d/settings.gradle" ]; then
               echo "dir=$d" >> "$GITHUB_OUTPUT"
-              echo "宸ョ▼鏍癸細$d"
+              echo "工程根：$d"
               exit 0
             fi
           done
-          echo "::error::鎵句笉鍒?Android 宸ョ▼鏍癸紙闇€鍚屾椂鏈?gradlew 涓?settings.gradle锛?
+          echo "::error::找不到 Android 工程根（需同时有 gradlew 与 settings.gradle）"
           exit 1
 
-      # 3m锛氬嚭鍖呭墠鍏堣瘉鏄庛€孉PK 閲岀殑鍓嶇 == BUILD_ID.json == gradle 鐗堟湰銆嶏紝涓嶄竴鑷寸洿鎺ュけ璐ャ€?
-      - name: 鐗堟湰濂戠害鏍￠獙
+      # 3m：出包前先证明「APK 里的前端 == BUILD_ID.json == gradle 版本」，不一致直接失败。
+      - name: 版本契约校验
         env:
           D: ${{ steps.dir.outputs.dir }}
         run: |
           python3 - <<'PY'
           import json, os, re, sys
-          print('[QM_CI_FIX_2] 鏍￠獙鑴氭湰宸叉洿鏂帮紱鐪嬩笉鍒拌繖涓€琛?= 鏈 run 鐢ㄧ殑鏄棫 workflow')
+          print('[QM_CI_FIX_2] 校验脚本已更新；看不到这一行 = 本次 run 用的是旧 workflow')
+          print('[QM_CI_FIX_3] 已同步包名 game.taptap.gxz；旧目录/路径问题会在此拦截')
           d = os.environ['D']
-          print('[QM_CI_FIX_2] 宸ョ▼鏍?=', d)
+          print('[QM_CI_FIX_2] 工程根 =', d)
           bidf = os.path.join(d, 'app/src/main/assets/BUILD_ID.json')
           client = os.path.join(d, 'app/src/main/assets/client.html')
           gp = os.path.join(d, 'gradle.properties')
           if not os.path.exists(bidf):
-              sys.exit('::error::缂?BUILD_ID.json 鈥斺€?瀹夊崜鍖呬笉鏄?3m')
+              sys.exit('::error::缺 BUILD_ID.json —— 安卓包不是 3m')
           bid = json.load(open(bidf, encoding='utf-8'))['build_id']
           h = open(client, encoding='utf-8').read()
           m = re.search(r"window\.QM_BUILD_ID='([^']+)'", h)
           if not m:
-              sys.exit('::error::assets/client.html 缂?QM_BUILD_ID 鈥斺€?鍓嶇娌¤鐩栧埌 ' + bid)
+              sys.exit('::error::assets/client.html 缺 QM_BUILD_ID —— 前端没覆盖到 ' + bid)
           if m.group(1) != bid:
-              sys.exit('::error::鐗堟湰涓嶄竴鑷?BUILD_ID.json=%s / client.html=%s' % (bid, m.group(1)))
+              sys.exit('::error::版本不一致 BUILD_ID.json=%s / client.html=%s' % (bid, m.group(1)))
           g = open(gp, encoding='utf-8').read()
           if ('QM_APP_VERSION=' + bid) not in g:
-              sys.exit('::error::gradle.properties 鐨?QM_APP_VERSION 涓嶆槸 ' + bid)
+              sys.exit('::error::gradle.properties 的 QM_APP_VERSION 不是 ' + bid)
           for k in ('id="qm3bCss"', 'id="qm3bJs"', 'id="chatCard"', 'bindWorldButtons',
               'gu_refine', 'id="qm3mCss"', 'id="qm3mJs"', 'id="qm010Css"',
               'id="qm010Js"', 'gift_open', 'killmove_deduce_start'):
               if k not in h:
-                  sys.exit('::error::assets/client.html 缂?3b 鍔熻兘鏍囪锛? + k)
+                  sys.exit("[contract] assets/client.html missing 3b marker: " + k)
           if not re.search(r'ws://8\.138\.91\.66:8787', h):
-              sys.exit('::error::assets/client.html 鏈啓鍏ュ畾鐗堝叕缃戝湴鍧€')
+              sys.exit('::error::assets/client.html 未写入定版公网地址')
           if re.search(r'ws://(?!8\.138\.91\.66:8787)[A-Za-z0-9]', h):
-              sys.exit('::error::assets/client.html 娣峰叆鍏跺畠 ws:// 鍦板潃')
+              sys.exit('::error::assets/client.html 混入其它 ws:// 地址')
           mf = os.path.join(d, 'app/src/main/AndroidManifest.xml')
           mfs = open(mf, encoding='utf-8').read()
           if 'android:usesCleartextTraffic="true"' not in mfs:
-              sys.exit('::error::Manifest 鏈啓姝?usesCleartextTraffic=true锛堣矾寰勶細' + mf + '锛?)
+              sys.exit('::error::Manifest 未写死 usesCleartextTraffic=true（路径：' + mf + '）')
           main_java = os.path.join(d, 'app/src/main/java/game/taptap/gxz/MainActivity.java')
+          old_jdir = os.path.join(d, 'app/src/main/java/com/tencent/qingmao')
+          if os.path.exists(old_jdir):
+              sys.exit('[contract] old java dir still exists, delete it: ' + old_jdir)
+          if not os.path.isfile(main_java):
+              sys.exit('[contract] MainActivity.java missing: ' + main_java)
+          _mj_head = open(main_java, encoding='utf-8').read()
+          if not _mj_head.startswith('package game.taptap.gxz;'):
+              sys.exit('[contract] MainActivity.java package != game.taptap.gxz')
           mj = open(main_java, encoding='utf-8').read()
           for k in ('SHA256withRSA', 'shouldInterceptRequest', 'hotfixHealthy', 'HOTFIX_PUB'):
               if k not in mj:
-                  sys.exit('::error::MainActivity 缂虹儹鏇存柊搴曞骇锛? + k)
+                  sys.exit('::error::MainActivity 缺热更新底座：' + k)
           if 'java.util.Base64' in mj:
-              sys.exit('::error::MainActivity 璇敤 java.util.Base64锛坢inSdk24 涓嶆敮鎸侊級')
+              sys.exit('::error::MainActivity 误用 java.util.Base64（minSdk24 不支持）')
           for k in ('mipmap-hdpi/ic_launcher.png',):
               if not os.path.exists(os.path.join(d, 'app/src/main/res', k)):
-                  sys.exit('::error::缂?App 鍥炬爣锛? + k)
-          # ===== D 妗?/ 6b 濂戠害锛氬師鐢熷眰銆佸畬鏁存€у熀绾裤€佸墠绔師鐢熸帴鍏ュ眰 =====
+                  sys.exit('::error::缺 App 图标：' + k)
+          # ===== D 档 / 6b 契约：原生层、完整性基线、前端原生接入层 =====
           import hashlib
           jdir = os.path.join(d, 'app/src/main/java/game/taptap/gxz')
           svc = os.path.join(jdir, 'QmForegroundService.java')
           if not os.path.exists(svc):
-              sys.exit('::error::缂?QmForegroundService.java 鈥斺€?6b 鍓嶅彴淇濇椿鏈惤鍦?)
+              sys.exit('::error::缺 QmForegroundService.java —— 6b 前台保活未落地')
           sv = open(svc, encoding='utf-8').read()
           for k in ('startForeground', 'START_STICKY', 'FOREGROUND_SERVICE_TYPE_DATA_SYNC',
                     'NotificationChannel', 'ACTION_STOP'):
               if k not in sv:
-                  sys.exit('::error::鍓嶅彴鏈嶅姟缂烘爣璁帮細' + k)
+                  sys.exit('::error::前台服务缺标记：' + k)
           for k in ('verifyIntegrity', 'apkSignatureSha256', 'verifyAssetBaseline',
                     'setupVsync', 'stopVsync', 'QM_VSYNC', 'monotonicNow',
                     'networkAvailable', 'getInviteCode', 'patchNum',
                     'QmForegroundService.start'):
               if k not in mj:
-                  sys.exit('::error::MainActivity 缂?6b 鏍囪锛? + k)
+                  sys.exit('::error::MainActivity 缺 6b 标记：' + k)
           if 'java.util.Base64' in mj:
-              sys.exit('::error::MainActivity 璇敤 java.util.Base64锛坢inSdk24 涓嶆敮鎸侊級')
+              sys.exit('::error::MainActivity 误用 java.util.Base64（minSdk24 不支持）')
           for k in ('FOREGROUND_SERVICE"', 'FOREGROUND_SERVICE_DATA_SYNC',
                     'POST_NOTIFICATIONS', 'android:name=".QmForegroundService"',
                     'foregroundServiceType="dataSync"'):
               if k not in mfs:
-                  sys.exit('::error::Manifest 缂?6b 鏉冮檺/鏈嶅姟澹版槑锛? + k + '锛堣矾寰勶細' + mf + '锛?)
+                  sys.exit('::error::Manifest 缺 6b 权限/服务声明：' + k + '（路径：' + mf + '）')
           st = open(os.path.join(d, 'app/src/main/res/values/strings.xml'), encoding='utf-8').read()
           if 'keepalive_title' not in st:
-              sys.exit('::error::strings.xml 缂哄墠鍙版湇鍔￠€氱煡鏂囨')
+              sys.exit('::error::strings.xml 缺前台服务通知文案')
           bg = open(os.path.join(d, 'app/build.gradle'), encoding='utf-8').read()
           for k in ('QM_EXPECTED_SIGNATURE_SHA256', 'QM_DEFAULT_INVITE_CODE'):
               if k not in bg:
-                  sys.exit('::error::build.gradle 缂?6b BuildConfig 娉ㄥ叆锛? + k)
+                  sys.exit('::error::build.gradle 缺 6b BuildConfig 注入：' + k)
           if 'QM_APP_VERSION_CODE=18' not in g:
-              sys.exit('::error::gradle.properties 鏈崌 versionCode 18锛堝姞鍘熺敓 SDK 蹇呴』閲嶅嚭鍖咃級')
+              sys.exit('::error::gradle.properties 未升 versionCode 18（加原生 SDK 必须重出包）')
           igf = os.path.join(d, 'app/src/main/assets/INTEGRITY.json')
           if not os.path.exists(igf):
-              sys.exit('::error::缂?assets/INTEGRITY.json 瀹屾暣鎬у熀绾?)
+              sys.exit('::error::缺 assets/INTEGRITY.json 完整性基线')
           ig = json.load(open(igf, encoding='utf-8'))
           for f in ig.get('files', []):
               p = os.path.join(d, 'app/src/main/assets', f['path'])
               actual = hashlib.sha256(open(p, 'rb').read()).hexdigest()
               if actual != f['sha256']:
-                  sys.exit('::error::鍐呯疆鍩虹嚎 sha256 涓嶇锛? + f['path'])
+                  sys.exit('::error::内置基线 sha256 不符：' + f['path'])
           for k in ('id="qm016Native"', 'QM_NATIVE_INFO', 'qm:offline',
                     'id="qm015Patch"', 'caps:{patch:1}'):
               if k not in h:
-                  sys.exit('::error::client.html 缂?6b/6a 鍓嶇鏍囪锛? + k)
+                  sys.exit('::error::client.html 缺 6b/6a 前端标记：' + k)
           bid2 = re.search(r"window\.QM_HOTFIX_VERSION='([^']+)'", h)
           if not bid2 or bid2.group(1) != bid:
-              sys.exit('::error::QM_HOTFIX_VERSION 涓?BUILD_ID.json 涓嶄竴鑷达紙鐗堟湰鎴虫紓绉伙級')
-          # ===== Tap 鐧诲綍鎺ュ叆濂戠害 =====
+              sys.exit('::error::QM_HOTFIX_VERSION 与 BUILD_ID.json 不一致（版本戳漂移）')
+          # ===== Tap 登录接入契约 =====
           sg = open(os.path.join(d, 'settings.gradle'), encoding='utf-8').read()
           if 'https://tapsdk-files.tapimg.com/android/maven' not in sg:
-              sys.exit('::error::settings.gradle 缂?TapSDK 瀹樻柟 Maven 浠撳簱')
+              sys.exit('::error::settings.gradle 缺 TapSDK 官方 Maven 仓库')
           dep = sg.split('dependencyResolutionManagement')[1]
           dl = [l.strip() for l in dep.split('\n') if not l.strip().startswith('//')]
           itap = next((i for i, l in enumerate(dl) if 'tapsdk-files' in l), 999)
           igoogle = next((i for i, l in enumerate(dl) if l == 'google()'), 999)
           if itap > igoogle:
-              sys.exit('::error::TapSDK Maven 浠撳簱蹇呴』鏀惧湪 google() 涔嬪墠')
+              sys.exit('::error::TapSDK Maven 仓库必须放在 google() 之前')
           bgs = open(os.path.join(d, 'app/build.gradle'), encoding='utf-8').read()
           if "implementation 'com.taptap.sdk:tap-core:4.11.3'" not in bgs:
-              sys.exit('::error::app/build.gradle 缂?tap-core 渚濊禆')
+              sys.exit('::error::app/build.gradle 缺 tap-core 依赖')
           for k in ('TAP_CLIENT_ID', 'TAP_CLIENT_TOKEN', 'local.properties'):
               if k not in bgs:
-                  sys.exit('::error::build.gradle 缂哄嚟璇佹敞鍏ワ細' + k)
+                  sys.exit('::error::build.gradle 缺凭证注入：' + k)
           gi = open(os.path.join(d, '.gitignore'), encoding='utf-8').read()
           if 'local.properties' not in gi or 'local.properties.example' not in gi:
-              sys.exit('::error::.gitignore 鏈拷鐣ョ鏈夊嚟璇佹枃浠?/ 鏈斁琛?example')
+              sys.exit('::error::.gitignore 未忽略私有凭证文件 / 未放行 example')
           for root, dirs, fs in os.walk(d):
               dirs[:] = [x for x in dirs if x not in ('.git', 'build', '.gradle')]
               for fn in fs:
@@ -164,56 +173,56 @@ jobs:
                       t = open(fp, encoding='utf-8', errors='ignore').read()
                   except Exception:
                       continue
-                  # 涓嶆寔鏈夌湡鍊硷細鍙煡銆岀‖缂栫爜璧嬪€笺€嶏紝鍗犱綅妯℃澘闄ゅ
+                  # 不持有真值：只查「硬编码赋值」，占位模板除外
                   hp = re.compile(r'TAP_CLIENT_(?:ID|TOKEN)\s*=\s*[A-Za-z0-9_\-]{8,}')
                   if (not fn.endswith('.example')) and any(hp.search(ln) for ln in t.split('\n')):
-                      sys.exit('::error::浠撳簱鏂囦欢閲屽嚭鐜扮‖缂栫爜 Client 鍑瘉锛? + fp)
+                      sys.exit('::error::仓库文件里出现硬编码 Client 凭证：' + fp)
                   if fn == 'local.properties.example':
                       if 'TAP_CLIENT_TOKEN=' not in t or re.search(r'TAP_CLIENT_TOKEN=\S+', t):
-                          sys.exit('::error::local.properties.example 蹇呴』鐣欑┖鍗犱綅')
+                          sys.exit('::error::local.properties.example 必须留空占位')
           pg = os.path.join(jdir, 'PrivacyGate.java')
           if not os.path.exists(pg):
-              sys.exit('::error::缂?PrivacyGate.java 鈥斺€?棣栨闅愮寮圭獥鏈惤鍦?)
+              sys.exit('::error::缺 PrivacyGate.java —— 首次隐私弹窗未落地')
           pgv = open(pg, encoding='utf-8').read()
           if pgv.count('setPositiveButton') != 2 or pgv.count('setNegativeButton') != 2:
-              sys.exit('::error::闅愮/鏉冮檺寮圭獥蹇呴』鍚勫彧鏈夈€岀‘璁ゃ€嶃€屾嫆缁濄€嶄袱涓寜閽?)
+              sys.exit('::error::隐私/权限弹窗必须各只有「确认」「拒绝」两个按钮')
           if 'setNeutralButton' in pgv or 'setCancelable(true)' in pgv:
-              sys.exit('::error::寮圭獥涓嶅緱鏈夌涓変釜鎸夐挳 / 涓嶅緱鍙彇娑?)
+              sys.exit('::error::弹窗不得有第三个按钮 / 不得可取消')
           st = open(os.path.join(d, 'app/src/main/res/values/strings.xml'), encoding='utf-8').read()
-          for k in ('privacy_full_text', '鏄撶帺锛堜笂娴凤級缃戠粶绉戞妧鏈夐檺鍏徃', 'TapSDK',
-                    '2025 骞?11 鏈?27 鏃?, 'btn_confirm', 'btn_reject', 'tap_privacy_url'):
+          for k in ('privacy_full_text', '易玩（上海）网络科技有限公司', 'TapSDK',
+                    '2025 年 11 月 27 日', 'btn_confirm', 'btn_reject', 'tap_privacy_url'):
               if k not in st:
-                  sys.exit('::error::strings.xml 缂烘姭闇查」/涓ゆ寜閽細' + k)
+                  sys.exit('::error::strings.xml 缺披露项/两按钮：' + k)
           tb = os.path.join(jdir, 'TapBridge.java')
           if not os.path.exists(tb):
-              sys.exit('::error::缂?TapBridge.java')
+              sys.exit('::error::缺 TapBridge.java')
           tbv = open(tb, encoding='utf-8').read()
           for k in ('TapTapRegion.CN', 'TapTapSdk.init', 'addInitCallback',
                     'setEnableLog(BuildConfig.DEBUG)', 'compareAndSet(false, true)',
                     'PENDING_OFFICIAL_DOC'):
               if k not in tbv:
-                  sys.exit('::error::TapBridge 缂哄畼鏂瑰垵濮嬪寲/閫傞厤灞傛爣璁帮細' + k)
+                  sys.exit('::error::TapBridge 缺官方初始化/适配层标记：' + k)
           for k in ('runPrivacyGate', 'loadGame', 'showIntegrityErrorPage',
                     'TapBridge.initOnce', 'PrivacyGate.show', 'privacyAccepted()',
                     'tapLogin(', 'QM_TAP_RESULT'):
               if k not in mj:
-                  sys.exit('::error::MainActivity 缂洪殣绉侀棬鎺?鐧诲綍妗ワ細' + k)
+                  sys.exit('::error::MainActivity 缺隐私门控/登录桥：' + k)
           if mj.find('private void loadGame()') > mj.find('web.loadUrl(BASE'):
-              sys.exit('::error::web.loadUrl 蹇呴』鍙湪闅愮鍐崇瓥鍥炶皟涔嬪悗鐨?loadGame() 閲?)
+              sys.exit('::error::web.loadUrl 必须只在隐私决策回调之后的 loadGame() 里')
           for k in ('id="qm017Tap"', 'id="qmTapLogin"', 'id="qmSelfEntry"',
                     'QM_TAP_RESULT', 'tap_login', "type==='telemetry'&&!ACCEPTED"):
               if k not in h:
-                  sys.exit('::error::client.html 缂?Tap 鍓嶇鏍囪锛? + k)
-          print('鐗堟湰濂戠害閫氳繃锛?, bid, '| 6b 鍘熺敓灞?/ Tap 鎺ュ叆 / 鍑瘉闆剁湡鍊?/ 闅愮涓ゆ寜閽綈')
+                  sys.exit('::error::client.html 缺 Tap 前端标记：' + k)
+          print('版本契约通过：', bid, '| 6b 原生层 / Tap 接入 / 凭证零真值 / 隐私两按钮齐')
           PY
 
-      - name: JDK 17锛圓GP 8.x 瑕佹眰锛?
+      - name: JDK 17（AGP 8.x 要求）
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: 瀹夎 platform / build-tools锛堜娇鐢?runner 棰勮 SDK锛?
+      - name: 安装 platform / build-tools（使用 runner 预装 SDK）
         run: |
           SDK="$(command -v sdkmanager || true)"
           if [ -z "$SDK" ]; then
@@ -223,15 +232,15 @@ jobs:
               [ -n "$SDK" ] && break
             done
           fi
-          if [ -z "$SDK" ]; then echo "::error::鎵句笉鍒?sdkmanager"; exit 1; fi
+          if [ -z "$SDK" ]; then echo "::error::找不到 sdkmanager"; exit 1; fi
           echo "sdkmanager: $SDK"
           yes | "$SDK" --licenses >/dev/null 2>&1 || true
           "$SDK" --install "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
-      - name: Gradle Wrapper 缂撳瓨
+      - name: Gradle Wrapper 缓存
         uses: gradle/actions/setup-gradle@v6
 
-      - name: 瑙ｆ瀽鏈嶅姟鍣ㄥ湴鍧€锛堟墜鍔ㄨ緭鍏?> 浠撳簱鍙橀噺 > gradle.properties锛?
+      - name: 解析服务器地址（手动输入 > 仓库变量 > gradle.properties）
         env:
           INPUT_URL: ${{ inputs.server_url }}
           VAR_URL: ${{ vars.QM_SERVER_URL }}
@@ -239,29 +248,29 @@ jobs:
           URL="${INPUT_URL:-${VAR_URL:-}}"
           if [ -n "$URL" ]; then
             echo "QM_SERVER_URL=$URL" >> "$GITHUB_ENV"
-            echo "鏈鍐欐鍦板潃锛堣鐩?gradle.properties锛夛細$URL"
+            echo "本次写死地址（覆盖 gradle.properties）：$URL"
           else
-            echo "鏈寚瀹氳鐩栧€硷紝浣跨敤 gradle.properties 閲岀殑 QM_SERVER_URL"
+            echo "未指定覆盖值，使用 gradle.properties 里的 QM_SERVER_URL"
           fi
 
-      - name: 鏋勫缓 debug APK
+      - name: 构建 debug APK
         working-directory: ${{ steps.dir.outputs.dir }}
         run: |
           chmod +x ./gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: 涓婁紶 debug APK
+      - name: 上传 debug APK
         uses: actions/upload-artifact@v6
         with:
-          name: 铔婁粰浼?鑱旀満鐗?debug
+          name: 蛊仙传-联机版-debug
           path: ${{ steps.dir.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: 瑙ｇ爜绛惧悕瀵嗛挜
+      - name: 解码签名密钥
         if: ${{ env.HAS_SIGNING == 'true' }}
         run: echo "${{ secrets.QM_KEYSTORE_BASE64 }}" | base64 -d > ${{ steps.dir.outputs.dir }}/app/qm-release.keystore
 
-      - name: 鏋勫缓绛惧悕 release APK
+      - name: 构建签名 release APK
         if: ${{ env.HAS_SIGNING == 'true' }}
         working-directory: ${{ steps.dir.outputs.dir }}
         env:
@@ -273,19 +282,19 @@ jobs:
           chmod +x ./gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
 
-      - name: 涓婁紶 release APK
+      - name: 上传 release APK
         if: ${{ env.HAS_SIGNING == 'true' }}
         uses: actions/upload-artifact@v6
         with:
-          name: 铔婁粰浼?鑱旀満鐗?release
+          name: 蛊仙传-联机版-release
           path: ${{ steps.dir.outputs.dir }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      - name: 鎻愮ず
+      - name: 提示
         if: ${{ env.HAS_SIGNING != 'true' }}
         run: |
-          echo "鏈厤缃鍚?Secrets锛屾湰娆″彧浜у嚭 debug APK锛堝悓鏍峰彲鐩存帴瀹夎锛夈€?
-          echo "D 妗?/ 6b 鍙戠増鎻愰啋锛歷ersionCode 18 闇€鍚屼竴濂?keystore 閲嶇锛屽苟鍦?TapTap 閲嶆柊鎻愬锛?
-          echo "鍓嶇 v0.1.5 鐑洿鍖呰鍚屾鍒?/opt/qms/hotfix/锛屾湇鍔＄鐢?Tap 鎺ュ叆绱Н鍖呯殑鏈嶅姟绔€?
-          echo "Tap 鎺ュ叆锛欳lient ID / Token 璧?CI Secrets 鎴栨湰鍦?local.properties锛岀粷涓嶅叆搴擄紱"
-          echo "闅愮鏀跨瓥寮圭獥鍙湁銆岀‘璁ゃ€嶃€屾嫆缁濄€嶄袱鎸夐挳锛屽悓鎰忓悗鎵嶅垵濮嬪寲 TapSDK銆?
+          echo "未配置签名 Secrets，本次只产出 debug APK（同样可直接安装）。"
+          echo "D 档 / 6b 发版提醒：versionCode 18 需同一套 keystore 重签，并在 TapTap 重新提审；"
+          echo "前端 v0.1.5 热更包请同步到 /opt/qms/hotfix/，服务端用 Tap 接入累积包的服务端。"
+          echo "Tap 接入：Client ID / Token 走 CI Secrets 或本地 local.properties，绝不入库；"
+          echo "隐私政策弹窗只有「确认」「拒绝」两按钮，同意后才初始化 TapSDK。"
