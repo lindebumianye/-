@@ -395,15 +395,52 @@ function recalcStats(p) {
 // ---------- 阶段2r：A13 背包容蛊 / B17 外来蛊炼化 ----------
 /** 阶段3a：所有获得的蛊（本命 / 掉落 / 交易 / 兑换 / 自炼）一律「未炼化」。
  *  玩家在背包点开蛊虫 → 选「炼化」→ 一游戏日 → 才可装入空窍。 */
+// ===== v0.1.8：悬赏并发（最多同时 3 条）=====
+// p.tasks 为权威数组；p.task 保留为「主任务」镜像，老前端 / 老代码继续可读。
+const TASK_CAP = 3;
+function taskList(p) {
+  if (!Array.isArray(p.tasks)) p.tasks = p.task ? [p.task] : [];
+  return p.tasks;
+}
+function syncTask(p) {
+  const L = taskList(p);
+  p.task = L[0] || null;
+  return L;
+}
+function pickTask(p, id, doneOnly) {
+  const L = syncTask(p);
+  if (id) { const t = L.find(x => String(x.id) === String(id)); if (t && (!doneOnly || t.done)) return t; }
+  return L.find(x => doneOnly ? x.done : (!x.done && x.event && !x.event.done)) || null;
+}
+// 历史地形别名：老存档 / 旧热更残留的「寒潭·老千八」一律显示新名
+const TILE_ALIAS = Object.freeze({
+  '寒潭·老千八': '寒潭', '寒潭·老千八·深处': '寒潭深处',
+  '寒潭·老千八深处': '寒潭深处', '寒潭老千八': '寒潭', '寒潭老千八深处': '寒潭深处'
+});
+function tileName(x) { return TILE_ALIAS[x] || x; }
+
 // ===== v0.1.0：开局礼物 =====
+
 // 新注册账号背包放入 10 个「开窍礼盒」，每个可任选一只「一转且可使用」的蛊。
 const GIFT_ITEM = '开窍礼盒';
 const GIFT_POOL = (() => {
   const out = [];
+  // v0.1.8：不可用蛊一律禁选（内建标记 + 不可使用蛊虫表 + 一转实际可释放）
+  const bad = new Set();
+  try {
+    const tbl = JSON.parse(fs.readFileSync(path.join(ROOT, '不可使用蛊虫表.json'), 'utf8'));
+    const g = tbl['蛊虫'] || {};
+    for (const k of (Array.isArray(g) ? g : Object.keys(g))) {
+      const nm = typeof k === 'string' ? k : (k && (k['蛊名'] || k['名称'])) || '';
+      if (nm) bad.add(nm);
+    }
+  } catch (e) { /* 表缺失时退化为内建标记，不阻断启动 */ }
   for (const name of Object.keys(E.GU_SKILLS || {})) {
     if (E.guRankOf(name) !== 1) continue;
     const sk = E.GU_SKILLS[name] || {};
     if (sk.禁用 || sk.不可使用 || sk.仅收录) continue;
+    if (bad.has(name)) continue;
+    if (typeof E.canCastGu === 'function' && !E.canCastGu(name, 1)) continue;
     out.push(name);
   }
   return out.sort();
@@ -917,7 +954,7 @@ function snapshot(p) {
       onlineCount: online.size
     },
     viewport: E.viewportOf(p.mapR, p.mapC),
-    tile: { r: p.mapR, c: p.mapC, name: tileOf(p), players: tilePlayers(p),
+    tile: { r: p.mapR, c: p.mapC, name: tileName(tileOf(p)), players: tilePlayers(p),
       boarCd: p.boarCd, boarMiss: p.boarMiss,
       gatePlace: E.gatePlaceOf(p.mapR, p.mapC),
       gateLayer: E.gatePlaceOf(p.mapR, p.mapC)
@@ -951,7 +988,8 @@ function snapshot(p) {
       canLevel: E.canLevel(p), levelManual: CFG.LEVEL_MANUAL,
       wineActive: p.wineUntilDays > WORLD.days, winExp: E.winExpOf(p.zhuan, p.xiao),
       burnedDays: p.burnedDays, leftYears: E.leftYears(p.burnedDays, lifeBonusOf(p)), dead: p.dead,
-      task: p.task, board: boardFor(p), unlockedRecipes: p.unlockedRecipes || [],
+      task: syncTask(p)[0] || null, tasks: taskList(p), taskCap: TASK_CAP,
+      board: boardFor(p), unlockedRecipes: p.unlockedRecipes || [],
       giftItem: GIFT_ITEM, giftPool: GIFT_POOL,
       koPending: p.koPending, koLeftDays: p.koPending ? Math.max(0, p.koUntilDays - WORLD.days) : 0,
       idle: p.idle, idleMode: CFG.IDLE_MODE, qiaoSlots: E.qiaoSlots(p.zhuan, p.xiao),
@@ -1656,14 +1694,16 @@ function handle(client, msg) {
     }
     case 'hidden_task': {
       if (!need(client, tileOf(p) === '酒肆', '不在酒肆')) break;
-      if (!need(client, !p.task, '已有在身任务')) break;
+      syncTask(p);
+      if (!need(client, taskList(p).length < TASK_CAP, '在身任务已满（最多 ' + TASK_CAP + ' 条）')) break;
       const fk = factionKey(p), id = 'hidden_' + E.hashStr(p.accountId + '|' + E.dateParts(WORLD.days).key);
       const spot = E.taskEventSpot(fk, ['路', '草地'], [{ r: p.mapR, c: p.mapC }], E.hashStr(id));
       if (!need(client, !!spot, '寨内暂无可用空地')) break;
-      p.task = { id, name: '酒肆·隐藏悬赏', remain: CFG.TASK_DAYS, faction: fk, done: false,
+      const _ht = { id, name: '酒肆·隐藏悬赏', remain: CFG.TASK_DAYS, faction: fk, done: false,
         完成文本: '这单子不入榜，酒钱照付。', hidden: true,
         event: { r: spot.r, c: spot.c, tile: spot.tile, 委托名: '酒肆·隐藏悬赏',
           战斗怪: '野猪', done: false } };
+      taskList(p).push(_ht); syncTask(p);
       log(p, '酒肆接下隐藏悬赏（不入悬赏榜）· ' + CFG.TASK_DAYS + ' 游戏天，打赢寨内空地那场即可提交');
       savePlayer(p); push(p); break;
     }
@@ -1891,12 +1931,14 @@ function handle(client, msg) {
     }
     // 阶段2p：委托事件战斗——必须站在服务端刷出的那格空地才能触发
     case 'task_event_start': {
-      if (!need(client, p.task && !p.task.done && p.task.event && !p.task.event.done,
+      syncTask(p);
+      const _te = pickTask(p, msg.task_id ? String(msg.task_id) : null, false);
+      if (!need(client, !!_te && !_te.done && _te.event && !_te.event.done,
         '没有待处理的委托事件')) break;
-      const ev = p.task.event;
+      const ev = _te.event;
       if (!need(client, p.mapR === ev.r && p.mapC === ev.c, '需走到委托事件所在空地')) break;
       if (!need(client, !p.fight && !p.koPending && !p.dead, '当前不能开战')) break;
-      const t = TASK_BY_ID[p.task.id];
+      const t = TASK_BY_ID[_te.id];
       let enemy = null, profile = null;
       if (t && t.战斗种类 === 'profile' && MOB_BY_POINT[t.怪表点位]) {
         const pt = MOB_BY_POINT[t.怪表点位];
@@ -1906,12 +1948,12 @@ function handle(client, msg) {
       else enemy = E.makeEnemy(t && t.战斗种类 === 'boarKing' ? 'boarKing' : 'boar', p.hpMax);
       const spd = Math.max(1, p.speed + (p.wineUntilDays > WORLD.days ? CFG.WINE.speedDelta : 0));
       p.fight = {
-        kind: 'task', taskEvent: true, running: true, profile,
+        kind: 'task', taskEvent: true, taskId: _te.id, running: true, profile,
         units: [{ id: 'me', name: p.nick, speed: spd, hp: p.hp, max: p.hpMax, atk: p.power, me: true }, enemy].concat(partyAllies(p)),
         progress: { me: 0, e1: 0 }, logs: []
       };
       p.cooldowns = {}; p.buffs = {}; p.wet = 0; p.hots = {};
-      log(p, '委托事件【' + p.task.name + '】触发：' + enemy.name +
+      log(p, '委托事件【' + _te.name + '】触发：' + enemy.name +
         '（寨内空地 r' + ev.r + 'c' + ev.c + '）· 打赢即算完成');
       savePlayer(p); push(p); break;
     }
@@ -1996,7 +2038,9 @@ function handle(client, msg) {
 
     // ===== 悬赏 / 功绩商店 =====
     case 'accept_task': {
-      if (!need(client, tileOf(p) === '悬赏榜' && !p.task, '不在悬赏榜或已有任务')) break;
+      syncTask(p);
+      if (!need(client, tileOf(p) === '悬赏榜' && taskList(p).length < TASK_CAP,
+        '不在悬赏榜或在身任务已满（最多 ' + TASK_CAP + ' 条）')) break;
       const fk = factionKey(p), b = boardFor(p), z = Math.max(1, Math.min(5, Number(p.zhuan) || 1));
       const tid = String(msg.task_id || '');
       // 旧客户端不带 task_id 时取榜首，保持兼容；带 id 时必须确实在本次榜上
@@ -2006,11 +2050,13 @@ function handle(client, msg) {
       if (!t || !onBoard || (t.发榜寨 !== fk && !joint)) t = TASK_BY_ID[b.items[0] && b.items[0].id];
       if (!need(client, !!t, '榜上没有这张委托')) break;
       const bi = b.items.find(x => x.id === t.id) || {};
+      // v0.1.8：只接「与玩家当前转数相等」的榜单任务（boardFor 已按 z 过滤，这里再兜一道）
+      if (!need(client, !bi.转数档 || Number(bi.转数档) === z, '该委托不是你当前转数的榜单')) break;
       // 阶段2p：守夜 / 守护 / 巡查 / 采集统一合理化为「寨内空地刷一个战斗事件」，不做夜晚判定
       const spot = E.taskEventSpot(fk, t.偏好格, [{ r: p.mapR, c: p.mapC }],
         E.hashStr(p.accountId + '|' + t.id));
       if (!need(client, !!spot, '寨内暂无可用空地')) break;
-      p.task = {
+      const _nt = {
         id: t.id, name: t.委托名, remain: CFG.TASK_DAYS, faction: fk, done: false,
         完成文本: t.完成文本,
         辑: t.辑 || '第一辑', 难度档: t.难度档 || null, 转数档: t.转数档 || null,
@@ -2024,15 +2070,16 @@ function handle(client, msg) {
         event: { r: spot.r, c: spot.c, tile: spot.tile, 委托名: t.委托名,
           战斗怪: t.战斗怪, done: false }
       };
-      log(p, '接取悬赏【' + t.委托名 + '】· 发榜寨 ' + fk + '，' + CFG.TASK_DAYS + ' 游戏天；' +
-        TASK_BOARD_TEXT.board_accept);
+      taskList(p).push(_nt); syncTask(p);
+      log(p, '接取悬赏【' + t.委托名 + '】· 发榜寨 ' + fk + '，' + CFG.TASK_DAYS + ' 游戏天；在身 ' +
+        taskList(p).length + '/' + TASK_CAP + '；' + TASK_BOARD_TEXT.board_accept);
       log(p, '委托事件已刷在寨内空地 r' + spot.r + 'c' + spot.c + '（' + spot.tile +
         '）：走过去触发一场战斗，打赢就算完成，回来交差');
       if (t.辑 === '第二辑') {
         log(p, '委托【' + t.委托名 + '】· ' + (t.难度档 || '') + ' ' + z + ' 转榜 · 奖励 元石 ' +
-          t.奖励元石 + (p.task.提交物.length ? ' · 提交物 ' + p.task.提交物.map(x => x.名称 + '×' + x.数量).join('、') : ''));
+          t.奖励元石 + (_nt.提交物.length ? ' · 提交物 ' + _nt.提交物.map(x => x.名称 + '×' + x.数量).join('、') : ''));
         if (t.难度档 === 'D4') log(p, TASK_BOARD_TEXT.board_2nd_high_turn);
-        if (p.task.联署) log(p, TASK_BOARD_TEXT.board_2nd_joint);
+        if (_nt.联署) log(p, TASK_BOARD_TEXT.board_2nd_joint);
       }
       push(p); break;
     }
@@ -2145,11 +2192,13 @@ function handle(client, msg) {
     }
     case 'submit_task': {
       // P3：必须回发榜寨的悬赏榜手动提交才发奖
-      if (!need(client, p.task && p.task.done, '没有已完成可提交的悬赏')) break;
+      syncTask(p);
+      const tsk = pickTask(p, msg.task_id ? String(msg.task_id) : null, true);
+      if (!need(client, !!tsk, '没有已完成可提交的悬赏')) break;
       if (!need(client, tileOf(p) === '悬赏榜', '需站在悬赏榜才能提交')) break;
-      const f = p.task.faction, cur = currentFaction(p);
+      const f = tsk.faction, cur = currentFaction(p);
       // 3l：三寨联署（T5-06）按设计稿 Q-C 当前口径「任一联署寨均收」
-      const jointOk = p.task.联署 && ['古月寨', '熊家寨', '白家寨'].includes(cur);
+      const jointOk = tsk.联署 && ['古月寨', '熊家寨', '白家寨'].includes(cur);
       if (!jointOk && cur !== f) {
         client.send({ type: 'toast', msg: '必须回发榜寨（' + f + '）提交', warn: true, ms: 2200 });
         log(p, TASK_BOARD_TEXT.board_wrong_clan + '（' + f + ' 领的，去 ' + f +
@@ -2157,7 +2206,7 @@ function handle(client, msg) {
       }
       if (!need(client, jointOk || cur === f, '必须回发榜寨（' + f + '）提交')) break;
       // 3l：提交物校验（材料按 inventory；蛊须已炼化，沿用 3b 口径）
-      const req = p.task.提交物 || [];
+      const req = tsk.提交物 || [];
       const lack = [];
       for (const x of req) {
         if (x.需已炼化) {
@@ -2194,11 +2243,11 @@ function handle(client, msg) {
       if (req.some(x => !x.需已炼化)) log(p, TASK_BOARD_TEXT.board_2nd_mat_submit);
       if (req.some(x => x.需已炼化)) log(p, TASK_BOARD_TEXT.board_2nd_gu_submit);
       // 发奖：第二辑按任务数值；第一辑保持旧口径
-      const rw = p.task.reward;
+      const rw = tsk.reward;
       const stones = rw ? Number(rw.元石 || 0) : CFG.TASK_STONE;
       p.stones += stones;
       p.merit[f] = (p.merit[f] || 0) + CFG.TASK_MERIT;
-      log(p, '提交悬赏【' + p.task.name + '】：+' + stones + ' 元石、+' + CFG.TASK_MERIT + ' ' + f + ' 功绩');
+      log(p, '提交悬赏【' + tsk.name + '】：+' + stones + ' 元石、+' + CFG.TASK_MERIT + ' ' + f + ' 功绩');
       if (rw && (rw.材料 || []).length) {
         for (const x of rw.材料) p.inventory[x.名称] = (p.inventory[x.名称] || 0) + Number(x.数量 || 0);
         log(p, '奖励材料：' + rw.材料.map(x => x.名称 + '×' + x.数量).join('、'));
@@ -2210,8 +2259,9 @@ function handle(client, msg) {
         log(p, '解锁合炼配方【' + rw.配方 + '】· ' + TASK_BOARD_TEXT.board_2nd_recipe);
       }
       log(p, TASK_BOARD_TEXT.board_submit);
-      if (p.task.完成文本) log(p, '【' + p.task.name + '】' + p.task.完成文本);
-      p.task = null; savePlayer(p); push(p); break;
+      if (tsk.完成文本) log(p, '【' + tsk.name + '】' + tsk.完成文本);
+      const _si = taskList(p).indexOf(tsk); if (_si >= 0) taskList(p).splice(_si, 1);
+      syncTask(p); savePlayer(p); push(p); break;
     }
     case 'redeem_merit': {
       if (!need(client, tileOf(p) === '悬赏榜', '不在悬赏榜')) break;
@@ -2671,15 +2721,20 @@ function finishBattle(p, win) {
       }
     }
     // 阶段2p：新任务必须打赢「委托事件」那一场；老档没有 event 时仍按旧口径「赢一场即完成」
-    if (p.task && !p.task.done && (f.taskEvent || !p.task.event)) {
-      p.task.done = true;   // P3：打赢只标记完成，奖励要回发榜寨悬赏榜提交才发
-      if (p.task.event) p.task.event.done = true;
-      const tt = TASK_BY_ID[p.task.id];
-      log(p, '悬赏【' + p.task.name + '】已完成：请回 ' + (p.task.faction || p.village) +
+    // v0.1.8：多任务并发 —— 按 fight.taskId 精确定位，老档降级到「第一条未完成」
+    const _TL = syncTask(p);
+    const _fin = (f.taskId ? _TL.find(x => String(x.id) === String(f.taskId) && !x.done) : null)
+      || _TL.find(x => !x.done && (f.taskEvent || !x.event)) || null;
+    if (_fin) {
+      _fin.done = true;   // P3：打赢只标记完成，奖励要回发榜寨悬赏榜提交才发
+      if (_fin.event) _fin.event.done = true;
+      const tt = TASK_BY_ID[_fin.id];
+      log(p, '悬赏【' + _fin.name + '】已完成：请回 ' + (_fin.faction || p.village) +
         ' 悬赏榜提交后领取奖励');
       if (tt) log(p, '【' + tt.委托名 + '】' + tt.完成文本);
-    } else if (p.task && !p.task.done && !f.taskEvent) {
-      log(p, '（本场非委托事件，悬赏【' + p.task.name + '】仍需去寨内空地打完委托那一场）');
+    } else if (!f.taskEvent && _TL.some(x => !x.done)) {
+      const _w = _TL.find(x => !x.done);
+      log(p, '（本场非委托事件，悬赏【' + _w.name + '】仍需去寨内空地打完委托那一场）');
     }
     // 进阶改为手动：胜利经验只累计，等玩家点「进阶」，不论大小阶都不自动升
   } else {
@@ -2741,11 +2796,19 @@ function worldTick() {
     if (!p.dead) {
       p.burnedDays += burn;
       if (!p.koPending) E.dailyRecover(p, t.worldDays);   // Q51：每日回血 + 回真元
-      if (p.task) { p.task.remain -= taskD; if (p.task.remain <= 0) {
-        const pen = E.taskPenalty(p, p.task.faction || p.village);   // 阶段1：按发榜寨扣（P2）
-        log(p, '悬赏【' + p.task.name + '】超时失效，扣奖励 10%：-' + pen.stones + ' 元石 / -' + pen.merit + ' 功绩');
-        log(p, TASK_BOARD_TEXT.board_timeout);
-        p.task = null; } }
+      // v0.1.8：逐条扣减，超时各自失效，不互相牵连
+      const _TL2 = syncTask(p);
+      for (let _i = _TL2.length - 1; _i >= 0; _i--) {
+        const _t = _TL2[_i];
+        _t.remain -= taskD;
+        if (_t.remain <= 0) {
+          const pen = E.taskPenalty(p, _t.faction || p.village);
+          log(p, '悬赏【' + _t.name + '】超时失效，扣奖励 10%：-' + pen.stones + ' 元石 / -' + pen.merit + ' 功绩');
+          log(p, TASK_BOARD_TEXT.board_timeout);
+          _TL2.splice(_i, 1);
+        }
+      }
+      syncTask(p);
       if (p.talentRate > 0 || p.expBuffDays > 0) {
         E.addExp(p, E.dailyExpGain(p.expNeed, p.talentRate, p.expBuffDays > 0) * t.worldDays);
         // 进阶改为手动：每日经验只累计、满了封顶，不触发自动升级
