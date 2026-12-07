@@ -14,7 +14,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      HAS_SIGNING: ${{ secrets.QM_KEYSTORE_BASE64 != '' }}
+      QM_KEYSTORE_BASE64: ${{ secrets.QM_KEYSTORE_BASE64 }}
+      QM_KEYSTORE_PASSWORD: ${{ secrets.QM_KEYSTORE_PASSWORD }}
+      QM_KEY_ALIAS: ${{ secrets.QM_KEY_ALIAS }}
+      QM_KEY_PASSWORD: ${{ secrets.QM_KEY_PASSWORD }}
       # Tap Client ID / Token 只走 CI Secrets，绝不写进仓库文件
       TAP_CLIENT_ID: ${{ secrets.TAP_CLIENT_ID }}
       TAP_CLIENT_TOKEN: ${{ secrets.TAP_CLIENT_TOKEN }}
@@ -116,8 +119,8 @@ jobs:
           for k in ('QM_EXPECTED_SIGNATURE_SHA256', 'QM_DEFAULT_INVITE_CODE'):
               if k not in bg:
                   sys.exit('::error::build.gradle 缺 6b BuildConfig 注入：' + k)
-          if 'QM_APP_VERSION_CODE=18' not in g:
-              sys.exit('::error::gradle.properties 未升 versionCode 18（加原生 SDK 必须重出包）')
+          if 'QM_APP_VERSION_CODE=19' not in g:
+              sys.exit('::error::gradle.properties 未升 versionCode 19（切换公测 keystore 必须重出包）')
           igf = os.path.join(d, 'app/src/main/assets/INTEGRITY.json')
           if not os.path.exists(igf):
               sys.exit('::error::缺 assets/INTEGRITY.json 完整性基线')
@@ -244,6 +247,36 @@ jobs:
             echo "未指定覆盖值，使用 gradle.properties 里的 QM_SERVER_URL"
           fi
 
+      - name: 注入公测 keystore（debug / release 共用同一张）· SIGNING_MODE
+        id: signing
+        run: |
+          set -euo pipefail
+          miss=""
+          for k in QM_KEYSTORE_BASE64 QM_KEYSTORE_PASSWORD QM_KEY_ALIAS QM_KEY_PASSWORD; do
+            if [ -z "${!k:-}" ]; then miss="$miss $k"; fi
+          done
+          if [ -n "$miss" ]; then
+            echo "SIGNING_MODE=MISSING"
+            echo "::error::缺签名 Secrets:$miss —— 禁止静默回退 runner 临时 debug 证书"
+            exit 1
+          fi
+          KS="$RUNNER_TEMP/qm-public.jks"
+          printf '%s' "$QM_KEYSTORE_BASE64" | base64 -d > "$KS"
+          if [ ! -s "$KS" ]; then
+            echo "SIGNING_MODE=DECODE_FAILED"
+            echo "::error::keystore 解码为空，构建中止"
+            exit 1
+          fi
+          {
+            echo "QM_KEYSTORE_FILE=$KS"
+            echo "QM_KEYSTORE_PASSWORD=$QM_KEYSTORE_PASSWORD"
+            echo "QM_KEY_ALIAS=$QM_KEY_ALIAS"
+            echo "QM_KEY_PASSWORD=$QM_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+          echo "SIGNING_MODE=FIXED_ONE_KEYSTORE"
+          echo "keystore_bytes=$(wc -c < "$KS")  path=$KS"
+          echo "variant=debug(用户实际下载安装) + release 共用同一张证书"
+
       - name: 构建 debug APK
         working-directory: ${{ steps.dir.outputs.dir }}
         run: |
@@ -257,35 +290,38 @@ jobs:
           path: ${{ steps.dir.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: 解码签名密钥
-        if: ${{ env.HAS_SIGNING == 'true' }}
-        run: echo "${{ secrets.QM_KEYSTORE_BASE64 }}" | base64 -d > ${{ steps.dir.outputs.dir }}/app/qm-release.keystore
-
       - name: 构建签名 release APK
-        if: ${{ env.HAS_SIGNING == 'true' }}
         working-directory: ${{ steps.dir.outputs.dir }}
-        env:
-          QM_KEYSTORE_FILE: qm-release.keystore
-          QM_KEYSTORE_PASSWORD: ${{ secrets.QM_KEYSTORE_PASSWORD }}
-          QM_KEY_ALIAS: ${{ secrets.QM_KEY_ALIAS }}
-          QM_KEY_PASSWORD: ${{ secrets.QM_KEY_PASSWORD }}
         run: |
           chmod +x ./gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: 上传 release APK
-        if: ${{ env.HAS_SIGNING == 'true' }}
         uses: actions/upload-artifact@v6
         with:
           name: 蛊仙传-联机版-release
           path: ${{ steps.dir.outputs.dir }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      - name: 提示
-        if: ${{ env.HAS_SIGNING != 'true' }}
+      - name: apksigner verify --print-certs（证书 SHA-256 入日志与产物清单）
+        working-directory: ${{ steps.dir.outputs.dir }}
         run: |
-          echo "未配置签名 Secrets，本次只产出 debug APK（同样可直接安装）。"
-          echo "D 档 / 6b 发版提醒：versionCode 18 需同一套 keystore 重签，并在 TapTap 重新提审；"
-          echo "前端 v0.1.5 热更包请同步到 /opt/qms/hotfix/，服务端用 Tap 接入累积包的服务端。"
-          echo "Tap 接入：Client ID / Token 走 CI Secrets 或本地 local.properties，绝不入库；"
-          echo "隐私政策弹窗只有「确认」「拒绝」两按钮，同意后才初始化 TapSDK。"
+          set -euo pipefail
+          AS=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f 2>/dev/null | sort | tail -1)
+          [ -n "$AS" ] || { echo "::error::找不到 apksigner"; exit 1; }
+          OUT=app/build/outputs/apk
+          : > "$OUT/certs.txt"
+          for APK in $(find "$OUT" -name '*.apk' -type f | sort); do
+            echo "---- $APK ----" | tee -a "$OUT/certs.txt"
+            sha256sum "$APK" | tee -a "$OUT/certs.txt"
+            "$AS" verify --print-certs "$APK" | tee -a "$OUT/certs.txt"
+          done
+          echo "SIGNING_MODE=FIXED_ONE_KEYSTORE"
+          grep -i "SHA-256" "$OUT/certs.txt" || { echo "::error::没读到证书 SHA-256"; exit 1; }
+
+      - name: 上传证书指纹清单
+        uses: actions/upload-artifact@v6
+        with:
+          name: 蛊仙传-签名证书指纹
+          path: ${{ steps.dir.outputs.dir }}/app/build/outputs/apk/certs.txt
+          if-no-files-found: error

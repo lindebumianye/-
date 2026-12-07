@@ -28,9 +28,19 @@ def expectedSig = (project.findProperty('QM_EXPECTED_SIGNATURE_SHA256') ?: '').t
 def defaultInvite = (project.findProperty('QM_DEFAULT_INVITE_CODE') ?: 'QINGMAO-2026').toString().trim()
 // 3m 云地址定版：明文开关已直接写死在 AndroidManifest.xml（usesCleartextTraffic=true）。
 
-// —— release 签名：CI 里配置 secrets 后才会生效，不配就只出 debug APK ——
+// ===== 公测分发唯一 keystore：本地 / CI / 后台三处同一张 =====
+// 统一 Secrets：QM_KEYSTORE_BASE64 / QM_KEYSTORE_PASSWORD / QM_KEY_ALIAS / QM_KEY_PASSWORD
+// 缺失即让构建失败并打印 SIGNING_MODE=MISSING，绝不静默回退 runner 临时 debug 证书。
 def ksFile = System.getenv('QM_KEYSTORE_FILE')
-def hasKeystore = ksFile && file(ksFile).exists()
+def ksPass = System.getenv('QM_KEYSTORE_PASSWORD')
+def ksAlias = System.getenv('QM_KEY_ALIAS')
+def ksKeyPass = System.getenv('QM_KEY_PASSWORD')
+def hasFixed = ksFile && new File(ksFile).isFile() && ksPass && ksAlias && ksKeyPass
+if (!hasFixed) {
+    println 'SIGNING_MODE=MISSING'
+    throw new GradleException('SIGNING_MODE=MISSING: 缺公测 keystore 或 4 个 Secrets，构建中止（禁止回退临时证书）')
+}
+println 'SIGNING_MODE=FIXED_ONE_KEYSTORE'
 
 android {
     namespace 'game.taptap.gxz'
@@ -58,24 +68,23 @@ android {
     }
 
     signingConfigs {
-        if (hasKeystore) {
-            release {
-                storeFile file(ksFile)
-                storePassword (System.getenv('QM_KEYSTORE_PASSWORD') ?: '')
-                keyAlias (System.getenv('QM_KEY_ALIAS') ?: 'qm')
-                keyPassword (System.getenv('QM_KEY_PASSWORD') ?: '')
-            }
+        fixed {
+            storeFile file(ksFile)
+            storePassword ksPass
+            keyAlias ksAlias
+            keyPassword ksKeyPass
         }
     }
 
     buildTypes {
         debug {
-            // debug 自带 Android 默认 debug.keystore 签名，产出的 APK 可直接安装
+            // 用户实际下载安装的就是这个 variant，必须也用同一张公测证书
+            signingConfig signingConfigs.fixed
         }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            if (hasKeystore) signingConfig signingConfigs.release
+            signingConfig signingConfigs.fixed
         }
     }
 
