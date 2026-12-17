@@ -1,0 +1,333 @@
+[
+  {
+    "tag": "回灌_西部群山_不种",
+    "errs": [],
+    "audit": {
+      "tree": {
+        "trees": 0,
+        "forestClusters": 0,
+        "maxKindsPerCluster": 0,
+        "skin": "qingyan",
+        "imgs": [
+          "birch",
+          "blossom",
+          "pine",
+          "broad"
+        ],
+        "sample": []
+      },
+      "ab": "qingyan",
+      "ground": true
+    }
+  },
+  {
+    "tag": "回灌_熊领_种",
+    "errs": [],
+    "audit": {
+      "tree": {
+        "trees": 21,
+        "forestClusters": 3,
+        "maxKindsPerCluster": 2,
+        "skin": "qingyan",
+        "imgs": [
+          "birch",
+          "blossom",
+          "pine",
+          "broad"
+        ],
+        "sample": [
+          {
+            "k": 1,
+            "h": 3.565657276147977,
+            "fr": 281.76656686139773,
+            "fc": 214.3892956059422,
+            "forest": true,
+            "cr": 40,
+            "cc": 30
+          },
+          {
+            "k": 2,
+            "h": 3.181512681534514,
+            "fr": 281.47642087476777,
+            "fc": 215.45879175586214,
+            "forest": true,
+            "cr": 40,
+            "cc": 30
+          },
+          {
+            "k": 1,
+            "h": 2.4199173686094584,
+            "fr": 282.47888892796186,
+            "fc": 214.34116759023254,
+            "forest": true,
+            "cr": 40,
+            "cc": 30
+          },
+          {
+            "k": 1,
+            "h": 2.1295479870401324,
+            "fr": 283.5062977772042,
+            "fc": 213.25193742837422,
+            "forest": true,
+            "cr": 40,
+            "cc": 30
+          },
+          {
+            "k": 1,
+            "h": 2.527553001092747,
+            "fr": 284.49625066052226,
+            "fc": 213.43528749935365,
+            "forest": true,
+            "cr": 40,
+            "cc": 30
+          },
+          {
+            "k": 2,
+            "h": 3.0821817775256934,
+            "fr": 285.02854879743603,
+            "fc": 214.18260238029248,
+            "forest": true,
+            "cr": 40,
+            "cc": 30
+          }
+        ]
+      },
+      "ab": "qingyan",
+      "ground": true
+    }
+  },
+  {
+    "tag": "回灌_草地树林",
+    "errs": [],
+    "audit": {
+      "tree": {
+        "trees": 19,
+        "forestClusters": 2,
+        "maxKindsPerCluster": 2,
+        "skin": "qingyan",
+        "imgs": [
+          "birch",
+          "pine",
+          "blossom",
+          "broad"
+        ],
+        "sample": [
+          {
+            "k": 3,
+            "h": 2.2893334664404392,
+            "fr": 297.6167477031205,
+            "fc": 240.50357975475674,
+            "forest": false,
+            "cr": 42,
+            "cc": 34
+          },
+          {
+            "k": 1,
+            "h": 2.363611738756299,
+            "fr": 297.49191836645826,
+            "fc": 245.73758581814576,
+            "forest": true,
+            "cr": 42,
+            "cc": 35
+          },
+          {
+            "k": 2,
+            "h": 3.5812942030839623,
+            "fr": 297.29927766757083,
+            "fc": 246.4865411169052,
+            "forest": true,
+            "cr": 42,
+            "cc": 35
+          },
+          {
+            "k": 2,
+            "h": 3.4607211139518768,
+            "fr": 297.60649934020074,
+            "fc": 247.39956367410232,
+            "forest": true,
+            "cr": 42,
+            "cc": 35
+          },
+          {
+            "k": 0,
+            "h": 3.5959430071525276,
+            "fr": 298.1931224278271,
+            "fc": 244.63838682727365,
+            "forest": false,
+            "cr": 42,
+            "cc": 34
+          },
+          {
+            "k": 2,
+            "h": 2.499725730903447,
+            "fr": 298.36441246181016,
+            "fc": 246.59914327664745,
+            "forest": true,
+            "cr": 42,
+            "cc": 35
+          }
+        ]
+      },
+      "ab": "qingyan",
+      "ground": true
+    }
+  },
+  {
+    "tag": "回灌_大瀑布拉进",
+    "errs": [],
+    "audit": {
+      "tree": {
+        "trees": 0,
+        "forestClusters": 0,
+        "maxKindsPerCluster": 0,
+        "skin": "qingyan",
+        "imgs": [
+          "birch",
+          "blossom",
+          "broad",
+          "pine"
+        ],
+        "sample": []
+      },
+      "ab": "qingyan",
+      "ground": true
+    }
+  },
+  {
+    "tag": "回灌_毒水瀑布A1",
+    "errs": [],
+    "audit": {
+      "tree": {
+        "trees": 9,
+        "forestClusters": 1,
+        "maxKindsPerCluster": 1,
+        "skin": "qingyan",
+        "imgs": [
+          "birch",
+          "blossom",
+          "pine",
+          "broad"
+        ],
+        "sample": [
+          {
+            "k": 1,
+            "h": 3.330628611892462,
+            "fr": 266.25040157776886,
+            "fc": 76.17658583024031,
+            "forest": true,
+            "cr": 38,
+            "cc": 10
+          },
+          {
+            "k": 1,
+            "h": 3.753048227634281,
+            "fr": 269.3408085862745,
+            "fc": 79.16055263346732,
+            "forest": false,
+            "cr": 38,
+            "cc": 11
+          },
+          {
+            "k": 1,
+            "h": 2.9634317536838353,
+            "fr": 270.86414889667924,
+            "fc": 78.22012663844973,
+            "forest": false,
+            "cr": 38,
+            "cc": 11
+          },
+          {
+            "k": 0,
+            "h": 2.6616583694703877,
+            "fr": 271.63052499080857,
+            "fc": 77.66718343839013,
+            "forest": false,
+            "cr": 38,
+            "cc": 11
+          },
+          {
+            "k": 1,
+            "h": 3.464271700475365,
+            "fr": 267.2124161371011,
+            "fc": 82.73050045103132,
+            "forest": false,
+            "cr": 38,
+            "cc": 11
+          },
+          {
+            "k": 1,
+            "h": 3.9721553246490657,
+            "fr": 271.9861109859768,
+            "fc": 87.37235459610486,
+            "forest": false,
+            "cr": 38,
+            "cc": 12
+          }
+        ]
+      },
+      "ab": "qingyan",
+      "ground": true
+    }
+  },
+  {
+    "tag": "回灌_寒潭",
+    "errs": [],
+    "audit": {
+      "tree": {
+        "trees": 2,
+        "forestClusters": 0,
+        "maxKindsPerCluster": 0,
+        "skin": "qingyan",
+        "imgs": [
+          "pine",
+          "birch",
+          "blossom",
+          "broad"
+        ],
+        "sample": [
+          {
+            "k": 1,
+            "h": 3.4274730342440307,
+            "fr": 323.224161189593,
+            "fc": 116.88613765667044,
+            "forest": false,
+            "cr": 46,
+            "cc": 16
+          },
+          {
+            "k": 2,
+            "h": 3.827520599588752,
+            "fr": 327.9798567924142,
+            "fc": 116.75901840566694,
+            "forest": false,
+            "cr": 46,
+            "cc": 16
+          }
+        ]
+      },
+      "ab": "qingyan",
+      "ground": true
+    }
+  },
+  {
+    "tag": "回灌_巴家",
+    "errs": [],
+    "audit": {
+      "tree": {
+        "trees": 0,
+        "forestClusters": 0,
+        "maxKindsPerCluster": 0,
+        "skin": "qingyan",
+        "imgs": [
+          "birch",
+          "pine",
+          "blossom",
+          "broad"
+        ],
+        "sample": []
+      },
+      "ab": "qingyan",
+      "ground": true
+    }
+  }
+]
