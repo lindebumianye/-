@@ -1,0 +1,52 @@
+{
+  "build_id": "v0.6.0",
+  "app": "蛊仙传",
+  "server_pkg": "青茅山_v0.6.0.zip",
+  "android_pkg": "安卓_v0.6.0.zip",
+  "default_ws": "ws://8.138.91.66:8787",
+  "required_intents": [
+    "stall_list",
+    "stall_add",
+    "stall_buy",
+    "stall_cancel",
+    "gu_refine",
+    "refine_start",
+    "battle_start",
+    "battle_action",
+    "world_chat",
+    "friend_add",
+    "friend_accept",
+    "friend_reject",
+    "chat",
+    "killmove_set",
+    "killmove_deduce_start",
+    "killmove_name",
+    "killmove_delete",
+    "gu_craft",
+    "accept_task",
+    "submit_task",
+    "hello",
+    "gift_open",
+    "hotfix_query",
+    "npc_talk",
+    "building",
+    "bld_buy"
+  ],
+  "说明": "v0.6.0 正式版：魂魄/魂形态、升仙/仙窍、仙元月结（每游戏月≤5颗按福地品级）与仙元石双向凝结吸收（六转1:1/七转1:2/八转1:4/九转1:8）；桥渡乘船、商家城32×32/铁家城15×15/12大寨石墙回植、已探索资源点显名与10处自定义彩色文字标点、三大江水岸格；并合入地图立绘更新包（A+ 65点位贴图、算法树层、岸线v8、三大江分色、大瀑布拉近）与v0.5.58/v0.5.59线上热更修正。",
+  "base": "v0.6",
+  "patch": 0,
+  "version_rule": "主版本由发布者显式提升（v0.1 → v0.2 → v0.5）；每次热更新 patch+1（v0.5.1 → v0.5.2 …）",
+  "hotfix": {
+    "endpoint": "/hotfix/manifest.json",
+    "min_native": 25,
+    "sign_alg": "SHA256withRSA"
+  },
+  "版本提升记录": {
+    "日期": "2026-12-18",
+    "从": "v0.5.59",
+    "到": "v0.6.0",
+    "versionCode": 28,
+    "依据": "魂魄/升仙/仙元 + 桥渡/回植/标点/水岸 + 地图立绘合集正式版（本地合集 v0.5.60 统一升主版本出包）"
+  },
+  "hotfix_version": "v0.6.0"
+}

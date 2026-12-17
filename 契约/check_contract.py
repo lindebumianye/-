@@ -89,7 +89,7 @@ for label, rel in [('暗黑厚涂 A3', 'styles/dark/client.html'),
     s, names, errs = strip_blocks(rd(rel))
     # v0.5.7 发版：活跃骨架与 runtime 只多了「版本戳」这一处变化，
     # 剥离回归前替回历史值，断言仍证明追加块之外零残留。
-    s = s.replace("window.QM_BUILD_ID='v0.5.54';window.QM_HOTFIX_VERSION='v0.5.54';",
+    s = s.replace("window.QM_BUILD_ID='v0.6.0';window.QM_HOTFIX_VERSION='v0.6.0';",
                   "window.QM_BUILD_ID='v0.1.5';window.QM_HOTFIX_VERSION='v0.1.5';", 1)
     hard('%s 追加块成对' % label, not errs, '; '.join(errs))
     hard('%s 剥离后 == 基线' % label, s == baseline_txt,
@@ -946,7 +946,7 @@ _PCSS=_PCSS.replace('background-size:12032px 64px!important;','background-size:1
 # base 两级剥离回归：先剥第 9 步（大城贴图）→ 大城贴图前快照；
 #                    再剥第 8 步（石墙）  → 第 8 步调整前快照。
 _B9=open(_rt[0],encoding='utf-8').read()
-# v0.5.6 发版：唯一额外改动是版本戳，剥离回归前先替回历史值，
+# v0.5.60 发版：唯一额外改动是版本戳，剥离回归前先替回历史值，
 # 断言仍证明「除版本戳外，第 8/9 步新增内容零残留」。
 # 第 11 批新增 qmSettingsCss / qmSettingsJs：剥离回归前整段移除，
 # 证明「基线 + 第 8/9 步」之外的改动全在这两个标记块里。
@@ -954,7 +954,7 @@ _si=_B9.find('<style id="qmSettingsCss">')
 if _si>=0:
     _sj=_B9.find('</script>',_si)+len('</script>')
     _B9=_B9[:_si]+_B9[_sj+2:]
-_B9=_B9.replace("window.QM_BUILD_ID='v0.5.54';window.QM_HOTFIX_VERSION='v0.5.54';",
+_B9=_B9.replace("window.QM_BUILD_ID='v0.6.0';window.QM_HOTFIX_VERSION='v0.6.0';",
                 "window.QM_BUILD_ID='v0.1.5';window.QM_HOTFIX_VERSION='v0.1.5';",1)
 # 第 10 批 base 独立往返校验：settings 窗已把 ground/皮肤并入 qmSettingsJs，
 # 旧「整段剥离」管线失效（预存破坏，非本批引入）。本批改在原始骨架上独立逆向，
@@ -1137,10 +1137,10 @@ from PIL import Image as _ImN
 _CBASE=open(os.path.join(WB,'styles','base','client.html'),encoding='utf-8').read()
 _CSRV=open(os.path.join(WB,'runtime','server','client.html'),encoding='utf-8').read()
 _CAPK=open(os.path.join(WB,'runtime','android','app','src','main','assets','client.html'),encoding='utf-8').read()
-hard('发版：三处客户端逐字同源且版本戳 v0.5.54',
+hard('发版：三处客户端逐字同源且版本戳 v0.6.0',
      _CBASE==_CSRV==_CAPK and
-     _reN.search(r"window\.QM_BUILD_ID='v0\.5\.53'",_CBASE) and
-     _reN.search(r"window\.QM_HOTFIX_VERSION='v0\.5\.53'",_CBASE))
+     _reN.search(r"window\.QM_BUILD_ID='v0\.6\.0'",_CBASE) and
+     _reN.search(r"window\.QM_HOTFIX_VERSION='v0\.6\.0'",_CBASE))
 # v0.4.3 教训：APK 真正打包的是 app/src/main/assets（不是 runtime/android 镜像），
 # 热更也取自这里。它一旦落后，热更就会把旧前端盖到玩家手机上（多人榜消失）。
 _APPCL=os.path.join(WB,'app','src','main','assets','client.html')
@@ -1149,17 +1149,17 @@ hard('出包源同源：app/src/main/assets/client.html == styles/base/client.ht
      open(_APPCL,encoding='utf-8').read()==_CBASE)
 _BIDR=json.load(open(os.path.join(WB,'runtime','BUILD_ID.json'),encoding='utf-8'))
 _BIDA=json.load(open(os.path.join(WB,'runtime','android/app/src/main/assets/BUILD_ID.json'),encoding='utf-8'))
-hard('发版：两份 BUILD_ID.json 均 v0.5.54 / base v0.5 / patch 54',
-     _BIDR['build_id']=='v0.5.54' and _BIDA['build_id']=='v0.5.54' and
-     _BIDR['base']=='v0.5' and _BIDA['base']=='v0.5' and
-     _BIDR['patch']==54 and _BIDA['patch']==54 and _BIDA['hotfix_version']=='v0.5.54')
+hard('发版：两份 BUILD_ID.json 均 v0.6.0 / base v0.6 / patch 0',
+     _BIDR['build_id']=='v0.6.0' and _BIDA['build_id']=='v0.6.0' and
+     _BIDR['base']=='v0.6' and _BIDA['base']=='v0.6' and
+     _BIDR['patch']==0 and _BIDA['patch']==0 and _BIDA['hotfix_version']=='v0.6.0')
 _GPN=open(os.path.join(WB,'runtime/android/gradle.properties'),encoding='utf-8').read()
-hard('发版：gradle.properties QM_APP_VERSION=v0.5.6 / versionCode 26',
-     'QM_APP_VERSION=v0.5.6' in _GPN and 'QM_APP_VERSION_CODE=26' in _GPN)
+hard('发版：gradle.properties QM_APP_VERSION=v0.6.0 / versionCode 28',
+     'QM_APP_VERSION=v0.6.0' in _GPN and 'QM_APP_VERSION_CODE=28' in _GPN)
 _WFN=open(os.path.join(WB,'runtime/android/.github/workflows/build-apk.yml'),encoding='utf-8').read()
-hard('发版：CI versionCode 26 校验 + 定位候选含 runtime/android',
-     "QM_APP_VERSION_CODE=26" in _WFN and 'runtime/android; do' in _WFN and
-     'v0.5.6' in _WFN.splitlines()[0])
+hard('发版：CI versionCode 28 校验 + 定位候选含 runtime/android',
+     "QM_APP_VERSION_CODE=28" in _WFN and 'runtime/android; do' in _WFN and
+     'v0.6.0' in _WFN.splitlines()[0])
 _APNG=os.path.join(WB,'runtime/android/app/src/main/assets/qm_tiles_pixel.png')
 hard('发版：188 格雪碧图已进 APK assets 且与源逐字同源',
      os.path.exists(_APNG) and _ImN.open(_APNG).size==(12032,64) and
@@ -1200,9 +1200,9 @@ hard('发版：base 剥离回归仍成立（版本戳替回后）',
 _SB=open(os.path.join(WB,'styles/base/client.html'),encoding='utf-8').read()
 _SK=open(os.path.join(WB,'runtime/server/client.html'),encoding='utf-8').read()
 _SA=open(os.path.join(WB,'runtime/android/app/src/main/assets/client.html'),encoding='utf-8').read()
-hard('设置面板：三处客户端仍逐字同源（版本号 v0.5.54）',
-     _SB==_SK==_SA and "window.QM_BUILD_ID='v0.5.54'" in _SB and
-     'QM_APP_VERSION_CODE=26' in open(os.path.join(WB,'runtime/android/gradle.properties'),encoding='utf-8').read())
+hard('设置面板：三处客户端仍逐字同源（版本号 v0.6.0）',
+     _SB==_SK==_SA and "window.QM_BUILD_ID='v0.6.0'" in _SB and
+     'QM_APP_VERSION_CODE=28' in open(os.path.join(WB,'runtime/android/gradle.properties'),encoding='utf-8').read())
 hard('设置面板：两个追加块 BEGIN/END 成对且名字唯一',
      all(_SB.count(k)==1 for k in ['QM_SETTINGS_CSS_BEGIN','QM_SETTINGS_CSS_END',
                                    'QM_SETTINGS_JS_BEGIN','QM_SETTINGS_JS_END']) and

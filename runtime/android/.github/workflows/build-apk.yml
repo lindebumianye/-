@@ -1,4 +1,4 @@
-name: 蛊仙传 · 安卓联机版 APK（v0.5.6 · 流派校正 + 特效配色）
+name: 蛊仙传 · 安卓联机版 APK（v0.6.0 · 魂魄升仙 + 地图立绘）
 
 on:
   push:
@@ -119,8 +119,8 @@ jobs:
           for k in ('QM_EXPECTED_SIGNATURE_SHA256', 'QM_DEFAULT_INVITE_CODE'):
               if k not in bg:
                   sys.exit('::error::build.gradle 缺 6b BuildConfig 注入：' + k)
-          if 'QM_APP_VERSION_CODE=26' not in g:
-              sys.exit('::error::gradle.properties 未升 versionCode 25（v0.5.0 UI 发版必须重出包）')
+          if 'QM_APP_VERSION_CODE=28' not in g:
+              sys.exit('::error::gradle.properties 未升 versionCode 28（v0.6.0 合集发版必须重出包）')
           # v0.5.0：5 项（含 client.html / qm_tiles_pixel.png / BUILD_ID.json），逐项按 LF 字节校验
           igf = os.path.join(d, 'app/src/main/assets/INTEGRITY.json')
           if not os.path.exists(igf):

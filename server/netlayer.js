@@ -634,7 +634,9 @@ function init(opt) {
         frame.ops = d.ops; frame.del = d.del;
         bw.ops += d.ops.length; bw.dels += d.del.length;
       }
-      client._lastSnap = full;
+      client._lastSnap = Object.assign({}, full, {
+        player: JSON.parse(JSON.stringify(full.player))
+      });
       if (BW_STATS) {
         const fsz = safeStr(full).length, psz = safeStr(frame).length;
         bw.wouldBeBytes += fsz;

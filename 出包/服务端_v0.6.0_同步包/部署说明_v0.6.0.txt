@@ -1,0 +1,24 @@
+# v0.6.0 服务端同步包（2026-12-18）
+
+本包只包含本次 v0.6.0 需要覆盖/新增的文件，部署时**叠加覆盖**到线上 `/opt/qms/`，不要删除线上既有文件与 `server/data/`。
+
+## 目录说明
+- 顶层：
+  - 版本/引擎/地图/新系统与热路径数据：BUILD_ID.json（v0.6.0 / base v0.6 / patch 0）、engine.js、大地图.json、魂魄.json、升仙.json、仙窍.json、兽王阶.json、野怪分级.json、蛊虫加强表.json、蛊虫图鉴.json、蛊虫战斗表.json、合炼配方表.json、掉落表.json、新增材料掉落明细.json、非战斗向蛊虫表.json、青茅山原数据.json、client.html。
+  - 全部 885 张地图/立绘 PNG（729 个更新包资源 + 基线贴图 + `place_art_*` 暗色/像素皮肤），供服务端静态路由从 `/opt/qms/<file>` 直接读取。
+- `server/`：index.js、client.html（统一版 v0.6.0，含 qm-new-sys 魂魄/升仙面板）、netlayer.js（含线上深拷贝修正）、自创蛊_运行时.json、调参.json、road_wang16.json。
+
+## 线上保留不动（不在本包内，禁止删除）
+- `server/data/`（玩家存档数据库与 WAL）
+- `server/store.js`、`server/ws.js`、`server/admin.js`、`server/codes.json`、`server/package.json`、`server/BUILD_ID.json`
+- `server/tap_account_map.js`、`server/tap_openapi.js`
+- `server/lh_*.png` 玩家头像/立绘缓存
+- `蛊虫空窍效果表.json`（线上保留较新 155 条版本）
+- `hotfix/` 旧热更目录与旧 manifest（v0.5.59，新 APK v0.6.0 会跳过；不要当最新包重发）
+
+## 部署步骤（已在 2026-12-18 执行）
+1. 线上 `/opt/qms` 整目录备份（不含 data 的大文件可另备）。
+2. 覆盖 server/index.js、server/client.html、server/netlayer.js 与上述根数据/版本/引擎/地图文件。
+3. 将 885 张 PNG 放到 `/opt/qms/` 根目录（不要放 `/opt/qms/server/`，会与 lh_ 混淆且静态路由 `/qm_ab_*` 从根读）。
+4. 重启 qms；`/health` 应返回 build=v0.6.0、base=v0.6、hotfix=v0.5.59（旧 manifest 保留）。
+5. 验证 `/client.html` 版本戳 v0.6.0、`/engine.js` 大小 3,175,311、`/qm_ab_qingyan_w01.png` 200，查看日志无报错。
