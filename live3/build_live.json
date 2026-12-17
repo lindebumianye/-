@@ -1,0 +1,51 @@
+{
+  "build_id": "v0.5.54",
+  "app": "蛊仙传",
+  "server_pkg": "青茅山_v0.5.6.zip",
+  "android_pkg": "安卓_v0.5.6.zip",
+  "default_ws": "ws://8.138.91.66:8787",
+  "required_intents": [
+    "stall_list",
+    "stall_add",
+    "stall_buy",
+    "stall_cancel",
+    "gu_refine",
+    "refine_start",
+    "battle_start",
+    "battle_action",
+    "world_chat",
+    "friend_add",
+    "friend_accept",
+    "friend_reject",
+    "chat",
+    "killmove_set",
+    "killmove_deduce_start",
+    "killmove_name",
+    "killmove_delete",
+    "gu_craft",
+    "accept_task",
+    "submit_task",
+    "hello",
+    "gift_open",
+    "hotfix_query",
+    "npc_talk",
+    "building",
+    "bld_buy"
+  ],
+  "说明": "v0.5.54 配方与材料终检：①三条配方把蛊写在材料位——HL026 的黄金舍利蛊、HL030 的百年寿蛊／千年寿蛊／神游蛊／三更蛊×2 全部归入蛊位，材料清空；②HL025 的「青泽腐土＋八荒血粉」既未入库又是整串合写，换成 腐臭沼泥＋血砂；③配方引用缺名由 7 处清零；④材料终检 517 味：死料 0、有用途无来源 0、六转以上残留 0、获取文案 517/517、百兽王眼珠（27 种兽王眼唯一无来源者）已挂 狮子岭·狮王·金鬃（首领 35%）。",
+  "base": "v0.5",
+  "patch": 54,
+  "version_rule": "主版本由发布者显式提升（v0.1 → v0.2 → v0.5）；每次热更新 patch+1（v0.5.1 → v0.5.2 …）",
+  "hotfix": {
+    "endpoint": "/hotfix/manifest.json",
+    "min_native": 25,
+    "sign_alg": "SHA256withRSA"
+  },
+  "版本提升记录": {
+    "日期": "2026-12-15",
+    "从": "v0.5.53",
+    "到": "v0.5.54",
+    "依据": "配方终检：HL026/HL030 蛊归蛊位、HL025 两个未入库材料名换等价料"
+  },
+  "hotfix_version": "v0.5.54"
+}

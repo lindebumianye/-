@@ -1,0 +1,12 @@
+const fs=require('fs');
+const UP='E:/安卓工程/更新说明.md', TD='E:/安卓工程/待办事项.md';
+const up=fs.readFileSync('E:/压测/_q/upd_r10.md','utf8');
+let u=fs.readFileSync(UP,'utf8');
+if(u.includes('新系统 r10 收口')) throw new Error('already appended');
+fs.writeFileSync(UP,u.replace(/\s*$/,'\n')+up,'utf8');
+const tdNew=fs.readFileSync('E:/压测/_q/td_r10.md','utf8');
+let td=fs.readFileSync(TD,'utf8');
+const mark='---\n\n## 待办 1｜热更自检过严：玩家每次冷启动都可能重下整个包';
+if(td.split(mark).length-1!==1) throw new Error('td anchor');
+fs.writeFileSync(TD, td.replace(mark, tdNew.trimEnd()),'utf8');
+console.log('docs updated', fs.statSync(UP).size, fs.statSync(TD).size);

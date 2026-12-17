@@ -1,0 +1,50 @@
+{
+  "build_id": "v0.5.39",
+  "app": "蛊仙传",
+  "server_pkg": "青茅山_v0.5.6.zip",
+  "android_pkg": "安卓_v0.5.6.zip",
+  "default_ws": "ws://8.138.91.66:8787",
+  "required_intents": [
+    "stall_list",
+    "stall_add",
+    "stall_buy",
+    "stall_cancel",
+    "gu_refine",
+    "refine_start",
+    "battle_start",
+    "battle_action",
+    "world_chat",
+    "friend_add",
+    "friend_accept",
+    "friend_reject",
+    "chat",
+    "killmove_set",
+    "killmove_deduce_start",
+    "killmove_name",
+    "killmove_delete",
+    "gu_craft",
+    "accept_task",
+    "submit_task",
+    "hello",
+    "gift_open",
+    "hotfix_query"
+  ],
+  "说明": "v0.5.39 两件：① 修「未知意图」（点解石/买蛊/行商买货被回绝）—— 三个意图只加了 switch 分支、漏登记 INTENTS 白名单，服务端直接拒绝；现补登记 gu_shop_buy / peddler_buy / gamble_open。② 赌石加保底：同一档连开 9 次没出蛊，第 10 次强制出（每档独立计数，出蛊清零），面板出蛊列下方显示「再开 N 次必出」；保底出蛊日志标「保底」，结果弹窗带「再来一块」。出蛊率由 5% 升到约 12.4%，最长空档 10 次。engine.js 与地图数据未动。",
+  "base": "v0.5",
+  "patch": 39,
+  "version_rule": "主版本由发布者显式提升（v0.1 → v0.2 → v0.5）；每次热更新 patch+1（v0.5.1 → v0.5.2 …）",
+  "hotfix": {
+    "endpoint": "/hotfix/manifest.json",
+    "min_native": 25,
+    "sign_alg": "SHA256withRSA"
+  },
+  "版本提升记录": {
+    "日期": "2026-12-15",
+    "从": "v0.5.38",
+    "到": "v0.5.39",
+    "依据": "实测点解石回「未知意图」：switch 有分支但 INTENTS 白名单没登记；顺带加 10 次保底",
+    "versionCode": 39,
+    "备注": "INTENTS +3；GAMBLE_PITY=10；出蛊率 12.4%"
+  },
+  "hotfix_version": "v0.5.39"
+}

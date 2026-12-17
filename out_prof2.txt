@@ -1,0 +1,15 @@
+MetadataError: E:\压测\bench_profile.ps1:25
+Line |
+  25 |  $p = Start-Process -FilePath node -ArgumentList '-r', 'E:\压测\cpuprobe …
+     |  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Cannot convert the "System.Diagnostics.Process (node)" value of type "System.Diagnostics.Process" to type
+     | "System.Int32".
+(node:31840) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[7m{[0m"mode":"idle","bots":1,"sec":18,"loginOk":1,"loginFail":0,"frames":19,"bytes":85702,"firstFrameMs":{"min":91,"p50":91,[0m
+[7m[0m"p95":91,"max":91,"avg":91},"snapGapMs":{"min":304,"p50":1001,"p95":1090,"max":1090,"avg":963},"gapsOver1_5s":0,"gapsOv[0m
+[7m[0mer3s":0,"perBotBytesPerSec":4761,"errs":{}}[0m
+PROFILE E:\压测\prof_p300b\CPU.20261215.013812.31840.0.001.cpuprofile 0.18MB
+

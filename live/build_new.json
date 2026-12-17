@@ -1,0 +1,51 @@
+{
+  "build_id": "v0.5.51",
+  "app": "蛊仙传",
+  "server_pkg": "青茅山_v0.5.6.zip",
+  "android_pkg": "安卓_v0.5.6.zip",
+  "default_ws": "ws://8.138.91.66:8787",
+  "required_intents": [
+    "stall_list",
+    "stall_add",
+    "stall_buy",
+    "stall_cancel",
+    "gu_refine",
+    "refine_start",
+    "battle_start",
+    "battle_action",
+    "world_chat",
+    "friend_add",
+    "friend_accept",
+    "friend_reject",
+    "chat",
+    "killmove_set",
+    "killmove_deduce_start",
+    "killmove_name",
+    "killmove_delete",
+    "gu_craft",
+    "accept_task",
+    "submit_task",
+    "hello",
+    "gift_open",
+    "hotfix_query",
+    "npc_talk",
+    "building",
+    "bld_buy"
+  ],
+  "说明": "地图：青茅山重排——黄龙江绕西麓走、碧龙江南推让出山尾，核心区内江格归零；赤龙江（江口/江湾/深水）与碧龙江（碧口/碧湾/深潭）六处江滩刷怪节点落地，生物与掉落材料已挂表，生态数值待配。本次不含图鉴/材料/蛊虫改动。",
+  "base": "v0.5",
+  "patch": 51,
+  "version_rule": "主版本由发布者显式提升（v0.1 → v0.2 → v0.5）；每次热更新 patch+1（v0.5.1 → v0.5.2 …）",
+  "hotfix": {
+    "endpoint": "/hotfix/manifest.json",
+    "min_native": 25,
+    "sign_alg": "SHA256withRSA"
+  },
+  "版本提升记录": {
+    "日期": "2026-12-15",
+    "从": "v0.5.50",
+    "到": "v0.5.51",
+    "依据": "地图重排：青茅山江道 + 六处江滩节点（不含图鉴/材料/蛊虫）"
+  },
+  "hotfix_version": "v0.5.51"
+}

@@ -1,0 +1,17 @@
+MetadataError: E:\压测\bench_profile.ps1:18
+Line |
+  18 |  $p = Start-Process -FilePath node -ArgumentList '-r', 'E:\压测\cpuprobe …
+     |  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Cannot convert the "System.Diagnostics.Process (node)" value of type "System.Diagnostics.Process" to type
+     | "System.Int32".
+Stop-Process: E:\压测\bench_profile.ps1:26
+Line |
+  26 |  Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+     |                   ~~~~~
+     | Cannot bind argument to parameter 'Id' because it is null.
+
+[7m{[0m"mode":"idle","bots":1,"sec":18,"loginOk":1,"loginFail":0,"frames":20,"bytes":86124,"firstFrameMs":{"min":832,"p50":83[0m
+[7m[0m2,"p95":832,"max":832,"avg":832},"snapGapMs":{"min":790,"p50":1005,"p95":1288,"max":1288,"avg":1004},"gapsOver1_5s":0,"[0m
+[7m[0mgapsOver3s":0,"perBotBytesPerSec":4785,"errs":{}}[0m
+PROFILE E:\压测\prof_p300\CPU.20261215.013635.4676.0.001.cpuprofile 0MB
+

@@ -1,0 +1,352 @@
+E:\安卓工程\契约\check_contract.py:178: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  cols.update(Image.frombytes('RGB', (64, 64), t).getdata())
+E:\安卓工程\契约\check_contract.py:183: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  per_tile = [len(set(Image.frombytes('RGB', (64, 64), t).getdata())) for t in tiles]
+E:\安卓工程\契约\check_contract.py:202: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  px = set(Image.frombytes('RGB',(64,64),t).getdata())
+E:\安卓工程\契约\check_contract.py:222: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  for c in Image.frombytes('RGB',(64,64),t).getdata()
+E:\安卓工程\契约\check_contract.py:243: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  for c in Image.frombytes('RGB',(64,64),t).getdata()
+E:\安卓工程\契约\check_contract.py:263: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  for c in Image.frombytes('RGB',(64,64),t).getdata()
+E:\安卓工程\契约\check_contract.py:277: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  for c in Image.frombytes('RGB',(64,64),t).getdata()
+E:\安卓工程\契约\check_contract.py:1109: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  t=_spim.crop(((75+cs)*64,0,(76+cs)*64,64)).getdata()
+
+====================================================================
+ UI 定稿契约 v1 · 防偏离校验
+====================================================================
+  PASS  基线 client.html 存在                          
+  PASS  基线 md5 == 66d700e3…                        a440e3199bcfa0de
+  PASS  暗黑厚涂 A3 追加块成对                              
+  PASS  暗黑厚涂 A3 剥离后 == 基线                          剥 4 块 QM_THEME_FRAMEWORK,QM_TILE_ART_CSS,QM_THEME_RUNTIME,QM_TILE_ART_JS
+  PASS  方格定稿 S 追加块成对                               
+  PASS  方格定稿 S 剥离后 == 基线                           剥 6 块 QM_THEME_FRAMEWORK,QM_TILE_ART_CSS,QM_SQUARE_CSS,QM_THEME_RUNTIME,QM_TILE_ART_JS,QM_SQUARE_JS
+  PASS  活跃骨架 base 追加块成对                            
+  FAIL  活跃骨架 base 剥离后 == 基线                        剥 15 块 QM_THEME_FRAMEWORK,QM_SQUARE_CSS,QM_THEME_RUNTIME,QM_SQUARE_JS,QM_BRIDGE_CSS,QM_TILE_ART_CSS,QM_STONEWALL_DARK,QM_CITY_DARK,QM_BRIDGE_DARK,QM_TILE_ART_A_CSS,QM_STONEWALL_PIXEL,QM_CITY_PIXEL,QM_BRIDGE_PIXEL,QM_SETTINGS_CSS,QM_SETTINGS_JS
+  PASS  runtime 还原态 追加块成对                          
+  FAIL  runtime 还原态 剥离后 == 基线                      剥 15 块 QM_THEME_FRAMEWORK,QM_SQUARE_CSS,QM_THEME_RUNTIME,QM_SQUARE_JS,QM_BRIDGE_CSS,QM_TILE_ART_CSS,QM_STONEWALL_DARK,QM_CITY_DARK,QM_BRIDGE_DARK,QM_TILE_ART_A_CSS,QM_STONEWALL_PIXEL,QM_CITY_PIXEL,QM_BRIDGE_PIXEL,QM_SETTINGS_CSS,QM_SETTINGS_JS
+  PASS  0.5 SVG 版已不在活跃区                            
+  PASS  0.5 SVG 版在弃用区留档                            
+  PASS  runtime == 活跃骨架 v0.2.0（发版同源，无试做残留）         
+  PASS  square 副本贴图皮肤 == 0.5/dark-pixel（事实登记）      ('qm-tile-art/0.5', 'dark-pixel')
+  PASS  dark 副本贴图皮肤 == 0.4/dark（事实登记）              ('qm-tile-art/0.4', 'dark')
+  PASS  方格 64px 固定                                 
+  PASS  格间距归零                                      
+  PASS  圆角归零                                       
+  PASS  overflow:clip（非 hidden 兜底）                 
+  PASS  19 列未误写                                    
+  PASS  列宽 === 格宽（不用 1fr）                          
+  PASS  令牌带基线回退 var(--qm-*, 原值)                    86 处带默认值回退
+  PASS  分类 7 类                                     7
+  PASS  分类 154 名                                   154
+  PASS  与 grid 一致                                  
+  PASS  名称到类别 154 条                                
+  PASS  像素规范原文已归档                                  
+  PASS  规范原文 sha256 未变                             5d1556e5b4a365cbd19e4de7
+  PASS  A 档雪碧图存在                                   
+  PASS  雪碧图 12032×64（188 格，第 10 批 +3 桥渡）           (12032, 64)
+  PASS  188 张贴图互不相同                                
+  PASS  有限色板（<300 色，无抗锯齿）                          236 色
+  PASS  每格贴图 ≤8 色（离散纯色，无渐变/抗锯齿）                    单格最多 8 色
+  PASS  主体贴图（草/竹/木/山/水）最亮 ≤ 110/255                99
+  PASS  黄棕路灰石点缀不过曝（≤180）                           159
+  PASS  白骨原骨白点缀存在且不过曝（≤230）                        亮色 3 个 / 最亮 219
+  PASS  白骨原亮像素占比 <12%（底色仍暗）                        9.1%
+  PASS  棕绿草甸保持暗黑（≤110）                             68
+  PASS  棕绿色板 R/G≥.9 且 B<G                          6
+  PASS  月兰花海浅蓝线条存在且不过曝（≤230）                       亮色 2 个 / 最亮 201
+  PASS  月兰花海底色为黑蓝（最暗通道和 < 40）                      
+  PASS  月兰花海亮线条占比 <12%（仍是黑底花海）                     1.7%
+  PASS  黑棘林为中性黑灰（最亮 ≤110、三通道接近）                    74
+  PASS  野松林为绿棕（G>R>B）                              
+  PASS  刺棘林为深绿（G>R 且最亮 ≤110）                       
+  PASS  月下竹林蓝色竹线存在且不过曝（≤230）                       亮色 2 个 / 最亮 201
+  PASS  月下竹林亮线占比 <12%（仍是黑底竹影）                      4.2%
+  PASS  橙棕建筑主色 R>G>B 且不过曝（≤200）                    119
+  PASS  瀑布蓝色水存在（B>R+40）且不过曝（≤230）                  最亮 211
+  PASS  瀑布亮蓝水占比 <12%（仍是暗岩壁）                        2.7%
+  PASS  瀑布 4 帧互不相同（水珠逐帧下移）                         
+  PASS  山洞橙色系（R>G>B）                               
+  PASS  A 档选择器带 [data-qm-tile]                     防被方格层 background-size:100% auto 压成细线（契约 A-5①）
+  PASS  A 档选择器含 [data-qm-square] 高特异性档             
+  PASS  雪碧图宽度写死 12032px                            
+  PASS  image-rendering:pixelated 生效               
+  PASS  模块四 inset 内阴影                              
+  PASS  边框统一（消 danger/deep 红框）                     
+  PASS  A 档 JS 写 --qm-sp                           
+  PASS  A 档 JS 版本 A-1.0                            
+  PASS  A 档全图草地底兜底（模块四步骤1）                         
+  PASS  A 档路类用 60×60 石板过渡格（步骤2）                    
+  PASS  15 列 CSS 为动态 add_style_tag（测量后注入）          
+  PASS  预览脚本 atexit 还原 runtime                     
+  PASS  皮肤注册表目录存在                                  
+  PASS  皮肤数据恰好两版 dark / pixel_a                    dark.css,pixel_a.css,qm_motes.css,qm_motes.js,qm_skins.js,qm_skins_block.html
+  PASS  皮肤 css 恰好两版 dark / pixel_a                 ['dark.css', 'pixel_a.css']
+  PASS  粒子层是共享片段 qm_motes.css（不算第三套皮肤）             
+  PASS  默认原版：启动不自动 apply                           
+  PASS  默认原版：off() 清属性                             
+  PASS  单实例：只有 1 个 active style                    
+  PASS  切换入口本轮不做                                   
+  PASS  内嵌：皮肤来自 text/plain                         
+  PASS  暗黑版山岳剪影 3 套                                
+  PASS  像素版山岳索引 22..24                             
+  PASS  暗黑版波浪动效                                    
+  PASS  像素版波浪动效                                    
+  PASS  两版波浪均逐项追加 ::after                          dark=6 pixel=8
+  PASS  水格以蓝色为主                                    
+  PASS  暗黑皮肤选择器收紧到 dark                            
+  PASS  像素皮肤选择器收紧到 pixel_a                         
+  PASS  SVG 渐变引用用 # 不用 %23                         
+  PASS  雪碧图 12032×64（188 格，第 10 批 +3 桥渡）           (12032, 64)
+  PASS  188 张贴图互不相同                                188
+  PASS  雪碧图宽度写死 12032px                            
+  PASS  水波 4 帧 -1600 → -1856（收尾不随雪碧图扩容漂移）          
+  PASS  弃用区存在                                      
+  PASS  弃用区含 tile_art_pixel.py                     
+  PASS  弃用区含 make_pixel_variant.py                 
+  PASS  弃用区含 出地块像素预览.py                            
+  PASS  弃用区含 出地块艺术预览.py                            
+  PASS  弃用区含 出地块贴图预览.py                            
+  PASS  弃用区含 _tile_pixel_preview.css               
+  PASS  像素版用圆顶余弦包高度场 _ridge                        
+  PASS  像素版不再是实心阶梯三角主峰                             
+  PASS  像素版三层结构 MTN_LAYERS                         
+  PASS  暗黑版用平滑贝塞尔脊线                                
+  PASS  暗黑版不再有尖峰 polygon                           
+  PASS  暗黑版三层峰位错开 MTN_LAYERS_SVG                   
+  PASS  块面主导：山脊线只留 1px 极弱，无 3px 宽亮带                
+  PASS  云气改柔和渐变 fog                                
+  PASS  暗角不过重（.36）                                 
+  PASS  山色板为深棕（R>G>B，无绿色）                          ((16, 11, 8), (58, 40, 26), (64, 43, 26))
+  PASS  水色板仍为蓝色（B>G）                               (11, 39, 64)
+  PASS  山深棕与水蓝可区分                                  
+  PASS  山（深棕）比路（黄棕）暗一档                             
+  PASS  白骨原骨白为灰白（三通道接近且明显亮于暗底）                     
+  PASS  生成器山色含深棕主色 #402b1a                         
+  PASS  生成器山色不含旧绿 #2b4231                          
+  PASS  像素生成器山色不含旧绿 #405c45                        
+  PASS  像素生成器山色含深棕 #3a281a                         
+  PASS  内嵌 SVG 渐变引用仍用 # 不用 %23                     
+  PASS  雪碧图索引 188 条（第 10 批 +3 桥渡）                  
+  PASS  路 3 套索引 29..31                             
+  PASS  白骨原 3 套索引 32..34                           
+  PASS  注册表含 ROAD_NAME / BONE_NAME                 
+  PASS  第 6 批：EDGE_ROAD 置空（11 个功能格全部分出独立贴图）        
+  PASS  注册表 spOf 路 29+v / 骨 32+v                   
+  PASS  A 档独立运行时同样细分路/骨                            
+  PASS  暗黑版路 3 套 / 骨 3 套规则                         
+  PASS  像素版路/骨边框协调色                                
+  PASS  路函数含石子 rock() 点缀                           
+  PASS  白骨原函数含骷髅/长骨                                
+  PASS  暗黑版路/骨 SVG 生成器存在                           
+  PASS  山改深棕后天幕/云气也同步                              
+  PASS  白骨原底色仍暗（非整格亮白）                             
+  PASS  草甸 3 套索引 35..37                            
+  PASS  月兰花海 3 套索引 38..40                          
+  PASS  两版皮肤都内嵌同一份粒子 CSS                           
+  PASS  两版运行时都拼入同一份粒子 JS                           
+  PASS  注册表 8 个新名字分两组                              
+  PASS  注册表 spOf 草甸 35+v / 花海 38+v                 
+  PASS  A 档独立运行时同样支持 35/38                         
+  PASS  深处 5 名打 data-qm-deep 且不额外占索引               
+  PASS  暗黑版草甸/花海各 3 套规则                            
+  PASS  像素版草甸边框收边                                  
+  PASS  粒子淡蓝色 #a8d8f0                              
+  PASS  粒子渐隐渐显 0→.95→.7→0                          
+  PASS  每图格 1~2 个粒子                                
+  PASS  出现位置不固定（哈希 left/top）                       
+  PASS  粒子允许飘出图格（overflow:visible + z-index 提升）    
+  PASS  生命周期 ≤5 秒（dur 2.80~4.20s，负 delay 无等待空档）    
+  PASS  飘行 ≤64px（rad 24..56）                       
+  PASS  sweep 不重复叠加粒子                              
+  PASS  off()/clear 移除粒子（零残留）                      
+  PASS  audit 统计粒子数                                
+  PASS  水波收尾帧不随扩容漂移（生成器用 IDX_WATER+4）              
+  PASS  花海/草甸 SVG 生成器存在                            
+  PASS  像素版花海/草甸生成器存在                              
+  PASS  草甸草丛 5~6 丛（比草地 2~3 密）                      
+  PASS  兰花改为可辨认的五瓣小花轮廓（非放射折线）                      
+  PASS  花海补暗蓝小花点阵（花海感，不是几根孤枝）                      
+  PASS  花海线条压暗（无 #c6e6fa 过亮）                       
+  PASS  基线 place/deep 青红彩框被压制                      
+  PASS  花格规则带 dark/pixel_a 双档高特异性                  
+  PASS  树林 4 组索引 41..52                            
+  PASS  注册表 4 组树林名字各 2 名                           
+  PASS  注册表 spOf 41/44/47/50+v                     
+  PASS  A 档独立运行时同样支持 41/44/47/50                   
+  PASS  4 个新深处名进 DEEP_NAME                         
+  PASS  暗黑版树林 4 组各 3 套规则                           
+  PASS  像素版树林边框收边                                  
+  PASS  月下竹林复用月光粒子（推断口径已标注）                        
+  PASS  花海粒子仍保留（没被竹林挤掉）                            
+  PASS  月下竹林粒子容器有 overflow:visible 与黑蓝底压制          
+  PASS  audit 统计四类树林                               
+  PASS  像素版四类树林生成器存在                               
+  PASS  暗黑版四类树林 SVG 生成器存在                          
+  PASS  月下竹林剪影是竹子不是兰花（无兰花轮廓函数复用）                   
+  PASS  四类树林色板互不混色                                 
+  PASS  黑棘林底提亮、剪影近黑（第一稿死黑已推翻）                      
+  PASS  刺棘林藤蔓用专用亮绿（不与深绿底同色）                        
+  PASS  月下竹林竹叶改为下垂披针（非花穗/非水平十字）                    
+  PASS  基线 place/deep/danger 彩框统一压制且特异性低于 art 规则   
+  PASS  压制规则刻意不带 #mapGrid（避免盖掉各类专属边框）              
+  PASS  river/bridge/wade 蓝色系未被通用压制波及              
+  PASS  用户 20 名 == 分类表「小寨」20 名（无遗漏无多余）             
+  PASS  分类表未改动（山仍 63、小寨仍 20，青茅山只改渲染归组）             
+  PASS  青茅山归山组、复用 22..24（两版运行时一致）                  
+  PASS  寨墙沿用既有 wood_tile 15..17，未新增索引              
+  PASS  13 个建筑名全进 BUILDING_NAME                    
+  PASS  6 组新分类齐全（gate/arena/board/fall/cave）       
+  PASS  索引 53..71 六组落位正确                           
+  PASS  瀑布 4 帧索引 65..68                            
+  PASS  注册表 spOf 53/56/59/62/65/69                 
+  PASS  A 档独立运行时同样支持 53..69                        
+  PASS  暗黑版小寨 6 组各 3 套规则                           
+  PASS  像素版小寨边框收边                                  
+  PASS  像素版瀑布 4 帧 steps(4) 逐帧动效                    
+  PASS  暗黑版瀑布竖向流水动效（y 0→64px）                      
+  PASS  瀑布动效都用 ::after 负层级（避开 !important）          
+  PASS  暗黑版流水层是无缝图案（16px 周期整除 64）                  
+  PASS  水波收尾帧仍是 -1856（扩容未漂移）                       
+  PASS  像素版 6 组生成器存在                               
+  PASS  暗黑版 6 组 SVG 生成器存在                          
+  PASS  寨门是双开木门（两扇 + 中缝）                           
+  PASS  演武广场是擂台剪影                                  
+  PASS  悬赏榜是悬赏榜剪影                                  
+  PASS  花酒传承是山洞剪影、橙色系                              
+  PASS  audit 统计 6 组新分类                            
+  PASS  第 5 批基线彩框统一压制仍生效                           
+  PASS  月光粒子层未被本批改动（花海/月下竹林仍在）                     
+  PASS  山洞是上窄下宽半圆拱（第一稿倒 V 漏斗已推翻）                   
+  PASS  寨门/擂台/悬赏榜剪影本身带 v 变化（防 DIT phase 只模2 退化）    
+  PASS  188 格雪碧图无重复贴图（变体不退化）                       
+  FAIL  大地图.json 与 engine.js WORLD.grid 全图一致       
+  PASS  两份 engine.js 同源（服务端 / android assets）      
+  PASS  后山瀑布 / 花酒传承 全图各 1 格（迁移没丢没多）                
+  PASS  商家城三套 32×32 矩阵齐全且尺寸正确                      
+  PASS  三套矩阵 419 唯一值一一对应（404 建筑 + 15 基础格）          
+  PASS  功能点表 61 个建筑已结构化落盘                          
+  PASS  1024 格位映射已落盘                               
+  PASS  新城 32×32 矩形内 1024 格 / 419 唯一格名（按 meta 坐标读） 
+  PASS  原商家城两类格名全图残留 0                             
+  PASS  PLACE_AREAS / PLACES 商家城改成 32×32 矩形口径      
+  PASS  旧椭圆口径留档（证据没丢）                              
+  FAIL  赤龙江改道后上下游仍 8 邻接连通                          
+  FAIL  RIVER_TILES 赤龙江不含城内江格、含改道新江格               
+  PASS  meta.商家城32 记录改道与未挪区域                       
+  PASS  分类表未改（城池仍 4 名，贴图是下一批）                      
+  PASS  雪碧图已扩到 12032×64（第 10 批桥渡 +3 格）             
+  PASS  铁家城三套 15×15 矩阵齐全且尺寸正确                      
+  PASS  三套矩阵 88 唯一值一一对应（73 建筑 + 15 基础格）            
+  PASS  铁家城功能点表 15 建筑 / 声明 73 格 / 与矩阵 b 代号集合一致     
+  PASS  铁家城 225 格位映射 / 15 功能点已结构化落盘                
+  PASS  铁家城 15×15 矩形内 225 格 / 88 唯一格名（按 meta 坐标读）  
+  PASS  原铁家·万程山两类格名全图残留 0                          
+  FAIL  矩形外 14 格残留已清成草地（c144/c160 的 r110..116）     
+  PASS  PLACE_AREAS / PLACES 铁家改成 15×15 矩形口径 + 旧椭圆留档 
+  FAIL  碧龙江不穿 15×15 / 组件数未变 / 未改道                  
+  PASS  商家城 32×32 仍是 419 唯一格名（按 meta 坐标，未被本轮误伤）    
+  FAIL  瀑布 / 花酒传承迁移仍在 (96,98)/(97,98)              
+  PASS  分类表未改（城池仍 4 名，贴图是下一批）                      
+  PASS  铁家城 BFS 可通行 152 格 / 南门全可达 / 孤岛 0           
+  PASS  分类表仍 7 类 154 名（第 8 步未改）                    
+  PASS  石墙是新格名，不在 154 名分类表内                        
+  FAIL  羊家中心已左移到 (210,60) / 乔家中心仍 (187,60)         
+  FAIL  羊家 165 内部格全在新位置 c52..68（44 格已变石墙）          
+  FAIL  商家城 32×32 已整体下移，新矩形 419 唯一格名（按 meta 读）     
+  PASS  商家城空出的 r166..170 c74..105 共 160 格恢复草地      
+  FAIL  赤龙江改道带一格未动 / 上下游仍连通 / 总格数 1655             
+  FAIL  碧龙江 641 格未动                                
+  PASS  石墙全图 528 格                                 
+  FAIL  12 大寨每寨外圈 44 格（按中心 ±10 归属）                 
+  PASS  meta.第8批地图调整 记录三件事 + 地形计数含石墙 528           
+  PASS  dark.css 石墙 3 套互异 SVG 规则                   
+  PASS  pixel_a.css 雪碧图宽 12032 + 石墙边框规则            
+  PASS  雪碧图 12032×64 / 188 索引 / 石墙 72..74          
+  PASS  石墙 3 张像素位图互异                               
+  PASS  4 个运行时都有 stone_wall 判定与 72+v 索引            
+  PASS  第 10 批：雪碧图 185..187 = 桥横/桥竖/渡口 且三格互异       
+  PASS  第 10 批：dark 桥横/竖 + 渡口×3 SVG 规则成对标记         
+  PASS  第 10 批：pixel 边框块 + 4 运行时 BRIDGE/DOCK/185/187 
+  PASS  第 10 批：5 客户端 dockAt + qmBridgeCss + 桥木桥分支  
+  PASS  第 10 批：追加块可干净剥离（无桥渡残留）                     
+  PASS  第 10 批：剥离后 roadAt 回到旧渡口分支（基线零冲突）           
+  FAIL  base 剥离第 9 步（大城贴图）后逐字节 == 大城贴图前快照          
+  FAIL  base 再剥离第 8 步（石墙）后逐字节 == 第 8 步调整前快照        
+  FAIL  前几轮成果未误伤（铁家 88 / 瀑布山洞 / 商家城 419 / 雪碧图新尺寸）  
+  PASS  大城映射表 25 基础名 / 76 建筑 key / 8 建筑组           
+  PASS  「竹林」刻意排除在基础表外（野外 1553 格不能误贴城市贴图）           
+  PASS  野外格名不误贴（竹林/草地/山岩/石墙/寨墙/路/赤龙江 全 -1）         
+  PASS  两城 1024+225 格全部有贴图槽位（仅商家城 1 格「竹林」沿用野外贴图）   
+  PASS  3 个真实 3×3 建筑九格 cs 恰为 9 个位置类（整体切块，非逐格小剪影）   [('镇魔塔', [90, 91, 92, 93, 94, 95, 96, 97, 98]), ('演武场·擂台', [100, 101, 102, 103, 104, 105, 106, 107, 108]), ('二城·高转蛊虫商铺', [40, 41, 42, 43, 44, 45, 46, 47, 48])]
+  PASS  dark.css 110 条 [data-qm-cs] 规则 / 110 个互异 SVG 
+  FAIL  pixel_a.css 有 QM_CITY_PIXEL 边框规则 / 宽度 12032px 
+  PASS  雪碧图 75..184 共 110 张大城位图、互不相同               
+  PASS  石路 / 城墙 青灰打底（B≥R，且不刺眼）                     石路(51, 69, 80) 城墙(57, 75, 84)
+  PASS  4 个运行时都有 CITY_BASE / citySlot / art=city / 75+cs / m.index 
+  FAIL  base 剥离第 9 步后逐字节 == 大城贴图前快照（M 组复核）         
+  FAIL  大城贴图未误伤地图数据（商家城 419 / 铁家 88 / 石墙 528 / 分类表 154） 
+  PASS  石墙 528 格仍是 stone_wall，未被 city 占用           
+  FAIL  发版：三处客户端逐字同源且版本戳 v0.5.54                   
+  PASS  出包源同源：app/src/main/assets/client.html == styles/base/client.html 
+  FAIL  发版：两份 BUILD_ID.json 均 v0.5.54 / base v0.5 / patch 54 
+  PASS  发版：gradle.properties QM_APP_VERSION=v0.5.6 / versionCode 26 
+  PASS  发版：CI versionCode 26 校验 + 定位候选含 runtime/android 
+  PASS  发版：188 格雪碧图已进 APK assets 且与源逐字同源           
+  PASS  发版：INTEGRITY 5 项含 UI 资源、逐项 sha256 与实际一致    
+  PASS  发版：patchNum 改语义版本比较（函数名保留 / 10000 权重）      
+  PASS  发版：活跃骨架仍内嵌全部 UI（石墙 / 大城 / 双皮肤 / 方格）        
+  FAIL  发版：地图数据一格未改（419 / 88 / 528 / 154）          
+  PASS  发版：大寨内部 24 名未加内部贴图（CITY 表不含大寨名）            
+  FAIL  发版：历史产物与热更清单未被动（dark/square / package.json / hotfix manifest） 
+  FAIL  发版：base 剥离回归仍成立（版本戳替回后）                    
+  FAIL  设置面板：三处客户端仍逐字同源（版本号 v0.5.54）               
+  PASS  设置面板：两个追加块 BEGIN/END 成对且名字唯一               
+  FAIL  设置面板：基线零改动（剥离 12 块后仍 == baseline）          
+  PASS  设置面板：齿轮是 8 齿 path + 中心圆，按钮零文字              
+  PASS  设置面板：不是星星（新增块内无星形字符 / 无星形图标）               
+  PASS  设置面板：版本标识与检查更新按钮移入 qmSetVerBox             
+  PASS  设置面板：三个皮肤选项 + QM_TILE_ART 调用 + 当前项高亮       
+  PASS  设置面板：好友标题换「好 友」+ 私聊框删冗余快捷键提示               
+  PASS  设置面板：摆摊与好友/私聊并排 + 玩家面板拉伸到底                 
+  PASS  设置面板：登录/开窍/战斗隐藏齿轮，遮罩 / 关闭 / ESC 三种收起方式     
+  PASS  设置面板：INTEGRITY client.html sha256 已同步      
+  FAIL  设置面板：大寨内部与地图数据仍一字未动                        
+  PASS  调参.json 存在                                 
+  PASS  调参.json 九分组齐全                              
+  PASS  TUNING 块成对且唯一（runtime\engine.js）           
+  PASS  engine TUNING 块与调参.json 逐值一致（runtime\engine.js） 
+  PASS  TUNING 块成对且唯一（runtime\android\app\src\main\assets\engine.js） 
+  PASS  engine TUNING 块与调参.json 逐值一致（runtime\android\app\src\main\assets\engine.js） 
+  PASS  engine 镜像同源（engine.js）                     
+  PASS  engine 镜像同源（app\src\main\assets\engine.js） 
+  PASS  服务端调参副本逐字节同源                               
+  PASS  服务端调参副本 == 主表                              
+  FAIL  养蛊面板：追加块无调参字面量残留                           ['+25']
+  PASS  存在 契约/UI定稿契约_v1.txt                        
+  PASS  存在 契约/工作量评估_像素风图格UI.txt                    
+  PASS  存在 参考资料/像素规范_条款对照.txt                      
+  PASS  每个可进入的危险地点都能遇敌                             危险地点合计 38：OK 38 / 缺怪表 0 / 跳过 0 | 结果：通过（每个可进入的危险地点都能遇敌）
+  PASS  遇敌实走：补的点位真能打起来                             结果：PASS 9 / FAIL 0
+  FAIL  每只野怪都有战斗表现（traits）                         怪表怪 74 只 | 战斗表现 74 只 | 缺口 0 | 白名单 0 | 新增缺口 0 | engine 多：黄果猿、果蝠、黄果老猿、玄冥蛇、阴风鸦、玄冥蟒王、石背龟、岩缝蜥、龟背石鼋、骨狼、食腐鸦、骨甲兽王
+  PASS  野怪 traits 真跑战斗能结算                          结果：PASS / 通过 18
+  PASS  合炼配方没有白名单外的新死配方                            配方 144 条（可合炼 84） | 材料齐全 84 | 材料未入册 0 条配方 / 0 种材料 | PASS 合炼材料缺口与白名单一致
+  FAIL  底图 Wang 16 格与草地 pattern 不偏离                失败项：C8 5 份 client.html 同源 | FAIL  C8 5 份 client.html 同源  << b14a1b90,65f1022c,65f1022c,65f1022c,65f1022c
+--------------------------------------------------------------------
+  WARN  15 列正式层已落地（V6）                             当前 13 列；15 列仍是试做，等契约 Q1 拍板
+  WARN  不再使用复制装饰半格（V4）                             1.2 仍用 26 个复制格，属已知近似
+  WARN  小地图 canvas 已接线（T5）                         故意未接，避免侵入既有绘制逻辑
+--------------------------------------------------------------------
+  · 基线字节                         1153375
+  · 暗黑厚涂 A3 追加块                  QM_THEME_FRAMEWORK,QM_TILE_ART_CSS,QM_THEME_RUNTIME,QM_TILE_ART_JS
+  · 方格定稿 S 追加块                   QM_THEME_FRAMEWORK,QM_TILE_ART_CSS,QM_SQUARE_CSS,QM_THEME_RUNTIME,QM_TILE_ART_JS,QM_SQUARE_JS
+  · 活跃骨架 base 追加块                QM_THEME_FRAMEWORK,QM_SQUARE_CSS,QM_THEME_RUNTIME,QM_SQUARE_JS,QM_BRIDGE_CSS,QM_TILE_ART_CSS,QM_STONEWALL_DARK,QM_CITY_DARK,QM_BRIDGE_DARK,QM_TILE_ART_A_CSS,QM_STONEWALL_PIXEL,QM_CITY_PIXEL,QM_BRIDGE_PIXEL,QM_SETTINGS_CSS,QM_SETTINGS_JS
+  · runtime 还原态 追加块              QM_THEME_FRAMEWORK,QM_SQUARE_CSS,QM_THEME_RUNTIME,QM_SQUARE_JS,QM_BRIDGE_CSS,QM_TILE_ART_CSS,QM_STONEWALL_DARK,QM_CITY_DARK,QM_BRIDGE_DARK,QM_TILE_ART_A_CSS,QM_STONEWALL_PIXEL,QM_CITY_PIXEL,QM_BRIDGE_PIXEL,QM_SETTINGS_CSS,QM_SETTINGS_JS
+  · 各类数量                         城池=4,大寨=24,小寨=20,山=63,水=21,平原=12,树林=10
+  · 冻结期                          不推仓库 / 不出包 / 不部署 / 不升版本 / 不动 index.js·engine.js
+====================================================================
+ HARD 317 项，失败 31 ；SOFT 3 项（WARN 不阻断）
+ 判定：❌ 有偏离，先修回契约再继续

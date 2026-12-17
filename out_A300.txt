@@ -1,0 +1,17 @@
+MetadataError: E:\压测\bench2.ps1:17
+Line |
+  17 |  $p = Start-Process -FilePath node `
+     |  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Cannot convert the "System.Diagnostics.Process (node)" value of type "System.Diagnostics.Process" to type
+     | "System.Int32".
+Get-Process: E:\压测\bench2.ps1:22
+Line |
+  22 |  if (-not (Get-Process -Id $p.Id -ErrorAction SilentlyContinue)) {
+     |                            ~~~~~
+     | Cannot bind argument to parameter 'Id' because it is null.
+{"tag":"A300","mode":"idle","saved":300,"online":10,"sec":15,"cores_avg":0.76,"cores_max":0.97,"pct2core":38.0,"rssMB":178.41,"loopP95":930.75,"loopMax":1006.0,"bot":{"mode":"idle","bots":10,"sec":15,"loginOk":10,"loginFail":0,"frames":170,"bytes":855700,"firstFrameMs":{"min":272,"p50":314,"p95":340,"max":340,"avg":308},"snapGapMs":{"min":778,"p50":987,"p95":1258,"max":1261,"avg":995},"gapsOver1_5s":0,"gapsOver3s":0,"perBotBytesPerSec":5705,"errs":{}}}
+Stop-Process: E:\压测\bench2.ps1:50
+Line |
+  50 |  Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+     |                   ~~~~~
+     | Cannot bind argument to parameter 'Id' because it is null.

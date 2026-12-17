@@ -1,0 +1,6 @@
+{"v":2,"day":"2026-12-14","ts":1797200347290,"kind":"anchor","accountId":"smoke_a","seq":0,"reason":"session_start","anchor_ts":1797200347290,"prev_hash":"0000000000000000000000000000000000000000000000000000000000000000"}
+{"v":2,"day":"2026-12-14","ts":1797200347303,"kind":"anchor","accountId":"smoke_b","seq":0,"reason":"session_start","anchor_ts":1797200347303,"prev_hash":"379f4fe120b784530db930db7d07a04a45685ca7d260fc5de1042d7a144b27d7"}
+{"v":2,"day":"2026-12-14","ts":1797200348219,"kind":"anchor","accountId":"smoke_gate","seq":0,"reason":"session_start","anchor_ts":1797200348219,"prev_hash":"aff050d5adc6f9593dba41b2bb54065a54f618bcc8b9b28b199bda5edf7c99cf"}
+{"v":2,"day":"2026-12-14","ts":1797200364739,"kind":"anchor","accountId":"smoke_a","seq":0,"reason":"session_start","anchor_ts":1797200364739,"prev_hash":"122f995fc99ff3505cd536a5f82f886de505167b61cf279a238c4e62a8d2259d"}
+{"v":2,"day":"2026-12-14","ts":1797200364752,"kind":"anchor","accountId":"smoke_b","seq":0,"reason":"session_start","anchor_ts":1797200364752,"prev_hash":"33ac717bd40afffcee62ad8db29ac95af8d1b19899a3bcad5ac61a4e6e418b57"}
+{"v":2,"day":"2026-12-14","ts":1797200365728,"kind":"anchor","accountId":"smoke_gate","seq":0,"reason":"session_start","anchor_ts":1797200365728,"prev_hash":"ab3a95d4ebe19c70360f18dbc20612c2ea7642edab0e4daa9434fd1ce35593c4"}

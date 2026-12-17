@@ -1,0 +1,39 @@
+/* ===== r13：新标点浮层（主视口 / 小地图 / 大地图）与编辑面板 ===== */
+#qmViewMarks{position:absolute;left:0;top:0;pointer-events:none;z-index:8;overflow:visible}
+.qmMarkPin{position:absolute;width:1px;height:1px;margin:-0.5px 0 0 -0.5px;pointer-events:auto;cursor:pointer;z-index:2}
+.qmMarkAnchor{position:absolute;left:0;top:0;width:7px;height:7px;border-radius:50%;
+  background:var(--mc,#fff);border:1px solid rgba(0,0,0,.85);
+  box-shadow:0 0 0 1px rgba(255,255,255,.55);transform:translate(-50%,-50%);pointer-events:auto}
+.qmMarkBubble{position:absolute;bottom:9px;left:0;transform:none;display:block;white-space:nowrap;
+  max-width:6.4em;overflow:hidden;text-overflow:ellipsis;background:var(--mc,#fff);color:var(--mc-ink,#111);
+  font-size:10px;line-height:1.25;font-weight:700;letter-spacing:0;padding:2px 5px;border-radius:4px;
+  border:1px solid rgba(0,0,0,.72);box-shadow:0 2px 6px rgba(0,0,0,.55);pointer-events:auto}
+.qmMarkPin.below .qmMarkBubble{bottom:auto;top:9px}
+.qmMarkBubble::after{content:"";position:absolute;left:var(--tail-x,50%);margin-left:-4px;top:100%;
+  width:0;height:0;border:4px solid transparent;border-top-color:var(--mc,#fff);border-bottom:0}
+.qmMarkPin.below .qmMarkBubble::after{top:auto;bottom:100%;border-top:0;border-bottom:4px solid var(--mc,#fff)}
+#qmMarkEditor{position:fixed;display:none;z-index:9999 !important;width:238px;box-sizing:border-box;
+  background:linear-gradient(180deg,#1b2428,#11171a);border:1px solid rgba(232,196,106,.8);
+  border-radius:10px;padding:10px 11px;color:#d8dfe0;font-size:12px;
+  box-shadow:0 12px 34px rgba(0,0,0,.72)}
+#qmMarkEditor.on{display:block}
+.qm-me-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;color:var(--gold,#e8c46a)}
+.qm-me-head b{font-size:13px;letter-spacing:1px}
+#qmMarkCoord{font-size:10px;color:#8d989c}
+.qm-me-lb{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#aab4b7;margin:6px 0 3px}
+.qm-me-count{font-size:10px;color:#8d989c}
+#qmMarkInput{width:100%;box-sizing:border-box;background:#0d1215;border:1px solid #3a454a;
+  border-radius:6px;color:#f2f6f7;padding:6px 8px;font-size:13px;outline:none}
+#qmMarkInput:focus{border-color:#e8c46a}
+.qm-me-swatches{display:flex;flex-wrap:wrap;gap:6px;margin:3px 0 7px}
+.qm-me-sw{width:22px;height:22px;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.22);
+  cursor:pointer;box-sizing:border-box;position:relative}
+.qm-me-sw.on{border-color:#fff;box-shadow:0 0 0 2px rgba(232,196,106,.92),0 0 8px rgba(232,196,106,.6)}
+.qm-me-custom{display:flex;align-items:center;gap:6px;font-size:10px;color:#8d989c;margin:2px 0 8px}
+#qmMarkColorPick{width:26px;height:20px;padding:0;border:1px solid #3a454a;background:#0d1215;border-radius:4px;cursor:pointer}
+.qm-me-actions{display:flex;align-items:center;gap:6px;margin-top:8px}
+.qm-me-sp{flex:1}
+.qm-me-del{color:#ff8b82!important;border-color:rgba(255,110,100,.5)!important}
+.qm-me-save{color:#ffe4a3!important;border-color:rgba(232,196,106,.6)!important}
+#bmMarkHint{font-size:10px;color:#8b9699;flex:1;min-width:200px;line-height:1.4}
+#bmMarkCount{font-size:10px;color:var(--gold,#e8c46a);white-space:nowrap}

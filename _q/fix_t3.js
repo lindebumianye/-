@@ -1,0 +1,10 @@
+const fs=require('fs'); const f='E:/安卓工程/tools/_测魂道系统.js'; let s=fs.readFileSync(f,'utf8');
+const a="    const dealt = 100000 - foe.hp;   /* 固定随机源 + 直接量血量差（避免暴击随机与日志格式波动） */";
+if(s.split(a).length!==2) throw new Error('anchor');
+s=s.replace(a, "    /* 固定随机源；只取主伤害那条日志（怪身上另有冻伤 2000 固定跳伤，不能拿总血量差） */\n    const _ln = (r.logs || []).find(x => /→\\s*\\d+\\s*(?:伤害|魂伤)/.test(String(x))) || '';\n    const _m = String(_ln).match(/→\\s*(\\d+)\\s*(?:伤害|魂伤)/);\n    const dealt = _m ? Number(_m[1]) : 0;");
+s=s.split('rng: () => 0.9').join('rng: () => 0.5');
+fs.writeFileSync(f,s,'utf8'); console.log('ok');
+const g='E:/压测/_q/p18.js'; let q=fs.readFileSync(g,'utf8');
+q=q.replace("const foe={id:'e1',name:foeName||'靶',hp:9e6,max:9e6,atk:10,speed:1,减伤:0};","const foe={id:'e1',name:foeName||'靶',hp:9e6,max:9e6,atk:10,speed:1,减伤:0};");
+q=q.replace("return {dealt:9e6-foe.hp, log:(r.logs||[]).find(x=>/→/.test(x))||''};","const ln=(r.logs||[]).find(x=>/→\\s*\\d+\\s*(?:伤害|魂伤)/.test(String(x)))||''; const mm=String(ln).match(/→\\s*(\\d+)\\s*(?:伤害|魂伤)/); return {dealt:mm?Number(mm[1]):0, log:ln};");
+fs.writeFileSync(g,q,'utf8');

@@ -1,0 +1,18 @@
+# 压测环境分支：运行时产物与凭据不入库
+*/server/data/
+*/server/*.db
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.err
+node_modules/
+*.pem
+*.key
+*.jks
+*.p12
+*.pfx
+*.env
+*token*.json
+*密钥*.txt
+*口令*.txt

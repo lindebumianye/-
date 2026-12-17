@@ -1,0 +1,16 @@
+const fs=require('fs');
+const UP='E:/安卓工程/更新说明.md', TD='E:/安卓工程/待办事项.md';
+let u=fs.readFileSync(UP,'utf8');
+const a='  - 比例：**1 颗仙元石 = N 颗本转仙元**；六转青提 **1:1**，七转 1:2、八转 1:4、九转 1:8（转数越高比例越高；凝结与吸收同比例）。原文未给确切倍数，比例为**可推**口径，已写入 `升仙.json` 仙元.仙元石比。';
+if(u.split(a).length-1!==1) throw new Error('u anchor1');
+u=u.replace(a,'  - 比例（**口径订正 2026-12-16**）：**1 颗本转仙元 = N 颗仙元石**（凝结 1 颗本转仙元得 N 颗石；吸收 N 颗石换回 1 颗本转仙元）。六转青提 **1 仙元石 = 1 青提仙元（1:1）**；七转 1 颗红枣仙元 = 2 颗仙元石，即 **1 仙元石 = 0.5 颗七转仙元**；八转 1 颗 = 4 石（1 石 = 0.25 颗）；九转 1 颗 = 8 石（1 石 = 0.125 颗）。指令 `count` = 凝结/换回的本转仙元颗数（默认 1、上限 99）。原文未给确切倍数，比例为**可推**口径，已写入 `升仙.json` 仙元.仙元石比（单位：每 1 颗本转仙元可凝结的仙元石颗数）。');
+const b='- 联机冒烟 `E:\\压测\\服_新系统\\server> node smoke-new-sys.js`：**PASS 51 / FAIL 0**（新增：矿脉采尽拦截、仙窍快照月产/仙元石/比例 1:1/账本.上月、凝结 2 颗 -2 仙元 +2 石、吸收 1 颗 -1 石 +1 仙元、仙元不足与仙元石不足拦截、上福地跨 30 游戏天月结 +4 颗（区间 3~4、≤5）、下次月结倒计时）。';
+if(u.split(b).length-1!==1) throw new Error('u anchor2');
+u=u.replace(b,'- 联机冒烟 `E:\\压测\\服_新系统\\server> node smoke-new-sys.js`：**PASS 52 / FAIL 0**（新增：矿脉采尽拦截、仙窍快照月产/仙元石/比例/账本.上月、仙元石比例方向（六转 1 / 七转 2 / 八转 4 / 九转 8；1 颗七转仙元=2 石，1 石=0.5 颗七转仙元）、凝结 2 颗青提仙元 -2 仙元 +2 石、吸收 1 石 -1 石 +1 仙元、仙元不足与仙元石不足拦截、上福地跨 30 游戏天月结 +4 颗（区间 3~4、≤5）、下次月结倒计时）。');
+fs.writeFileSync(UP,u,'utf8');
+let d=fs.readFileSync(TD,'utf8');
+const c='应 **PASS 51 / FAIL 0**';
+if(d.split(c).length-1!==1) throw new Error('td anchor');
+d=d.replace(c,'应 **PASS 52 / FAIL 0**');
+fs.writeFileSync(TD,d,'utf8');
+console.log('docs r10b updated');
