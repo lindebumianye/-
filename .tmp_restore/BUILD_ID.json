@@ -1,0 +1,53 @@
+{
+  "build_id": "v0.5.42",
+  "app": "蛊仙传",
+  "server_pkg": "青茅山_v0.5.6.zip",
+  "android_pkg": "安卓_v0.5.6.zip",
+  "default_ws": "ws://8.138.91.66:8787",
+  "required_intents": [
+    "stall_list",
+    "stall_add",
+    "stall_buy",
+    "stall_cancel",
+    "gu_refine",
+    "refine_start",
+    "battle_start",
+    "battle_action",
+    "world_chat",
+    "friend_add",
+    "friend_accept",
+    "friend_reject",
+    "chat",
+    "killmove_set",
+    "killmove_deduce_start",
+    "killmove_name",
+    "killmove_delete",
+    "gu_craft",
+    "accept_task",
+    "submit_task",
+    "hello",
+    "gift_open",
+    "hotfix_query",
+    "npc_talk",
+    "building",
+    "bld_buy"
+  ],
+  "说明": "v0.5.42 建筑与掌柜 + 舍利锁定修复：①舍利系（青铜/赤铁/白银/黄金/紫晶）只走野外与秘境，自由合炼、定向合炼、赌石、蛊铺、行商一律不出（此前「金人骨×3」就能炼出白银舍利蛊）；②同批堵住 45 只「可产出=false」的仙蛊/伪蛊被自由炼出的漏洞；③全图 45 种、389 个建筑格接入建筑体系（掌柜姓名/称号、三档台词、好感、情报）；④10 处「只认寨内那一格」的精确地块判定改成建筑类型判定，商家城一~五城与外城的商铺/客栈/酒肆/悬赏/演武/家族堂全部可用；⑤新增治疗、缴罚金、铸器、早点、缴税、取蜜、取鳞、胜场榜等真功能；⑥蛊铺/材料铺按城档进货（一城5转 二城4转 三城3转 四城2转 五城1转 外城1转）；⑦顺带修好 v0.5.36~39 蛊铺/行商/赌石三个面板读不到 window.me/world 的问题。",
+  "base": "v0.5",
+  "patch": 42,
+  "version_rule": "主版本由发布者显式提升（v0.1 → v0.2 → v0.5）；每次热更新 patch+1（v0.5.1 → v0.5.2 …）",
+  "hotfix": {
+    "endpoint": "/hotfix/manifest.json",
+    "min_native": 25,
+    "sign_alg": "SHA256withRSA"
+  },
+  "版本提升记录": {
+    "日期": "2026-12-15",
+    "从": "v0.5.41",
+    "到": "v0.5.42",
+    "依据": "建筑与掌柜 + 舍利锁定修复",
+    "versionCode": 42,
+    "备注": "客户端新增 QM_BUILDING 两段（并入 QM_SETTINGS 块内）"
+  },
+  "hotfix_version": "v0.5.42"
+}

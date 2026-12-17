@@ -24,22 +24,22 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent
-ROWS, COLS = 300, 400
+ROWS, COLS = 360, 480
 VIEW_W, VIEW_H = 2000, 1400
 SEED = 20261130
 ERODE, VIEW_RADIUS, PATH_MAX_STEPS = 2, 7, 30
 
 RX, RY = 7.668, 8.764          # 沿用片区半径（每片 ~210 格）
 DEEP_RATIO, EDGE_JITTER = 0.52, 0.055
-PLACE_GAP = 28                  # 38 片南疆大区最小中心距
+PLACE_GAP = 34                  # 38 片南疆大区最小中心距
 # ---- 阶段 2m：青茅山核心区 / 三寨聚拢 / 子地点 ----
-CORE_SVG = (470, 440)          # 示例图「龟背山」位置（SVG 未画龟背山，本轮作青茅山锚点）
-CORE_RX, CORE_RY = 30, 34      # 核心区椭圆半径 → ~2,880 格
-VILLAGE_GAP = 2                # 品字排布参数，实际寨间距 6 格
-SUB_RX, SUB_RY = 4.2, 4.8      # 子地点半径（~55 格）
-SUB_GAP = 8.5
+CORE_SVG = (667.0, 1202.0)          # 示例图「龟背山」位置（SVG 未画龟背山，本轮作青茅山锚点）
+CORE_RX, CORE_RY = 40, 44      # 核心区椭圆半径 → ~5,530 格
+VILLAGE_GAP = 12               # 品字排布参数，寨墙空隙 6 -> 16 格
+SUB_RX, SUB_RY = 3.8, 4.2      # 子地点半径（~55 格）
+SUB_GAP = 8.0
 SUB_TARGET = 24                # 23 个原青茅山地点 + 龟背山
-CORE_NAMES = ('青茅山', '龟背山')   # 不参与 38 片普通大区
+CORE_NAMES = ('青茅山',)   # 不参与普通大区；龟背山已是独立大区
 
 # ---- 从旧生成器拿内城 / 三寨 frame / 寨内建筑（不改动，保证出生点不变） ----
 _old = (ROOT / '建大地图.py').read_text(encoding='utf-8').split('def main()')[0]
@@ -59,16 +59,18 @@ OLD_PLACES = _snap['PLACES']
 
 # ---- 三条江（用户提供 SVG path，两端贯通到边界）----
 PATHS = {
- '黄龙江': 'M320,260 C380,380 460,480 520,560 C580,640 620,700 680,740 C760,790 900,800 1040,780 C1140,765 1220,760 1300,820 C1360,860 1420,940 1500,1040 C1560,1100 1620,1160 1700,1200',
- '赤龙江': 'M260,820 C420,780 620,720 820,700 C1020,680 1180,720 1300,820 C1380,890 1460,980 1540,1060 C1600,1120 1660,1160 1740,1200',
- '碧龙江': 'M520,520 C700,480 880,460 1060,470 C1200,480 1320,520 1420,580',
+ '黄龙江': 'M 390.0 1091.0 C 403.3 1087.5 441.7 1077.0 470.0 1069.8 C 498.3 1062.6 528.3 1057.2 560.0 1047.6 C 591.7 1037.9 626.7 1024.3 660.0 1011.9 C 693.3 999.5 725.0 984.2 760.0 973.2 C 795.0 962.3 838.3 955.5 870.0 946.2 C 901.7 936.9 925.0 928.2 950.0 917.2 C 975.0 906.3 998.3 891.5 1020.0 880.6 C 1041.7 869.6 1064.7 857.4 1080.0 851.6 C 1095.3 845.8 1100.3 844.5 1112.0 845.8 C 1123.7 847.1 1135.3 850.6 1150.0 859.3 C 1164.7 868.0 1184.2 888.0 1200.0 897.9 C 1215.8 907.9 1230.0 918.4 1245.0 919.2 C 1260.0 920.0 1273.3 913.1 1290.0 902.8 C 1306.7 892.5 1323.3 871.9 1345.0 857.4 C 1366.7 842.9 1385.8 826.2 1420.0 815.9 C 1454.2 805.6 1500.0 800.3 1550.0 795.6 C 1600.0 790.9 1661.7 788.5 1720.0 787.9 C 1778.3 787.2 1870.0 791.1 1900.0 791.7',
+ '赤龙江': 'M 250.0 241.4 C 283.3 261.5 383.3 321.8 450.0 362.1 C 516.7 402.3 583.3 443.3 650.0 482.8 C 716.7 522.2 786.7 558.4 850.0 598.6 C 913.3 638.9 980.0 690.3 1030.0 724.1 C 1080.0 757.9 1106.7 771.6 1150.0 801.4 C 1193.3 831.1 1240.0 865.7 1290.0 902.8 C 1340.0 939.8 1398.3 984.0 1450.0 1023.4 C 1501.7 1062.9 1545.0 1099.1 1600.0 1139.3 C 1655.0 1179.5 1750.0 1243.9 1780.0 1264.8',
+ '碧龙江': 'M 150.0 801.4 C 180.0 793.3 263.3 766.8 330.0 753.1 C 396.7 739.4 471.7 735.4 550.0 719.3 C 628.3 703.2 716.7 678.3 800.0 656.6 C 883.3 634.8 966.7 614.7 1050.0 589.0 C 1133.3 563.2 1216.7 531.0 1300.0 502.1 C 1383.3 473.1 1486.7 437.7 1550.0 415.2 C 1613.3 392.6 1621.7 387.8 1680.0 366.9 C 1738.3 346.0 1863.3 302.5 1900.0 289.7',
+ '黄龙江支流': 'M 660.0 1013.8 C 660.5 1020.6 661.7 1041.8 663.0 1054.3 C 664.3 1066.9 667.2 1083.3 668.0 1089.1',
 }
 EXTEND = {
- '黄龙江': ((0, 200), (1850, 1400)),
- '赤龙江': ((0, 860), (1850, 1400)),
- '碧龙江': ((0, 560), (2000, 650)),
+ '赤龙江': ((200.0, 205.0), (1850.0, 1345.0)),
+ '碧龙江': ((40.0, 812.0), (1960.0, 281.0)),
+ '黄龙江': ((320.0, 1100.0), (1970.0, 792.0)),
+ '黄龙江支流': ((660.0, 1013.8), (668.0, 1089.1)),
 }
-RIVER_W = {'黄龙江': 4, '赤龙江': 4, '碧龙江': 2}
+RIVER_W = {'赤龙江': 6, '碧龙江': 5, '黄龙江': 5, '黄龙江支流': 2}
 
 _NODE_FILE = ROOT / 'docs/资料/南疆节点.json'
 if not _NODE_FILE.exists():
@@ -84,7 +86,7 @@ TEXT_XY = {
 }
 
 RIVER_NAMES = list(PATHS)
-BRIDGE = '渡口'
+BRIDGE = '桥'
 WADE = '浅滩'          # 特殊涉水点：默认不可通行，canWade 放行
 BLOCK_VALS = ('寨墙', '山岩')
 
@@ -177,6 +179,138 @@ def bridges_for(mask, blocked):
     return sorted(set(out))
 
 
+def resample(pts, step):
+    """按弧长每 step 格重采样折线"""
+    if not pts:
+        return []
+    out = [pts[0]]
+    carry = 0.0
+    for i in range(1, len(pts)):
+        p, q = pts[i-1], pts[i]
+        seg = math.hypot(q[0]-p[0], q[1]-p[1])
+        if seg <= 1e-9:
+            continue
+        while carry + seg >= step:
+            t = (step - carry) / seg
+            cur = (p[0] + (q[0]-p[0])*t, p[1] + (q[1]-p[1])*t)
+            out.append(cur)
+            p = cur
+            seg = math.hypot(q[0]-p[0], q[1]-p[1])
+            carry = 0.0
+        carry += seg
+    return out
+
+
+def banks_of(mask, r0, c0):
+    """返回四条正交方向的 (过江格, 两端陆地格) 候选"""
+    res = []
+    for dr, dc in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+        cells, ends = [], []
+        ok = True
+        for sgn in (1, -1):
+            r, c = r0, c0
+            hit = None
+            for _ in range(9):
+                r, c = r + dr*sgn, c + dc*sgn
+                if not (0 <= r < ROWS and 0 <= c < COLS):
+                    ok = False
+                    break
+                if mask[r, c] == 0:
+                    hit = (r, c)
+                    break
+                cells.append((r, c))
+            if not ok or hit is None:
+                ok = False
+                break
+            ends.append(hit)
+        if ok and cells and 2 <= len(cells) <= 8 and len(ends) == 2:
+            res.append((cells, ends))
+    return res
+
+
+def extra_bridges(g, mask, lines, base_cells, step=30, min_gap=18):
+    """沿江等距补桥，目标让每条江每 ~52 格就有一处过江点"""
+    placed = [(r, c) for r, c in base_cells]
+    out = []
+    for name, pts in lines.items():
+        if name.endswith('支流'):
+            continue
+        for frac in (0.18, 0.40, 0.62, 0.84):
+            idx = min(len(pts)-1, max(1, int(len(pts)*frac)))
+            sr, sc = pts[idx]
+            r0, c0 = int(round(sr)), int(round(sc))
+            if not (0 <= r0 < ROWS and 0 <= c0 < COLS) or not mask[r0, c0]:
+                continue
+            if any(math.hypot(r0-a, c0-b) < min_gap for a, b in placed):
+                continue
+            pick = None
+            for cells, ends in banks_of(mask, r0, c0):
+                if all(g[r][c] in ('草地', '竹林', '竹林深处', '青茅山', '路') for r, c in ends):
+                    pick = (cells, ends)
+                    break
+            if not pick:
+                continue
+            for r, c in pick[0]:
+                g[r][c] = BRIDGE
+                out.append((r, c))
+                placed.append((r, c))
+    return out
+
+
+def place_ferries(g, mask, lines, bridges, per_river=3, min_gap=38, min_bridge_gap=22):
+    """每江最多 per_river 对渡口：两岸各一格，落在岸边草地；江越长越多"""
+    pairs = []
+    spots = []
+    FRACS = [0.16, 0.30, 0.44, 0.58, 0.72, 0.86]
+    for name, pts in lines.items():
+        if name.endswith('支流'):
+            continue
+        got_n = 0
+        for frac in FRACS:
+            if got_n >= per_river:
+                break
+            idx = min(len(pts)-1, max(1, int(len(pts)*frac)))
+            got = None
+            for off in range(0, 14):
+                for sgn in (1, -1):
+                    j = idx + off*sgn
+                    if not (0 <= j < len(pts)):
+                        continue
+                    sr, sc = pts[j]
+                    r0, c0 = int(round(sr)), int(round(sc))
+                    if not (0 <= r0 < ROWS and 0 <= c0 < COLS) or not mask[r0, c0]:
+                        continue
+                    if any(math.hypot(r0-a, c0-b) < min_gap for a, b, _ in spots):
+                        continue
+                    if any(math.hypot(r0-a, c0-b) < min_bridge_gap for a, b in bridges):
+                        continue
+                    for cells, ends in banks_of(mask, r0, c0):
+                        if len(cells) > 6:
+                            continue
+                        a, b = ends
+                        if not (g[a[0]][a[1]] == '草地' and g[b[0]][b[1]] == '草地'):
+                            continue
+                        # 岸边留 1 格缓冲，渡口放在陆地一侧
+                        got = (name, a, b, (r0, c0))
+                        break
+                    if got:
+                        break
+                if got:
+                    break
+            if not got:
+                continue
+            nm, a, b, mid = got
+            g[a[0]][a[1]] = '渡口'
+            g[b[0]][b[1]] = '渡口'
+            pairs.append({'id': '%s%d' % (nm[0], len(pairs)+1), 'river': nm,
+                          'name': nm + '渡口', 'a': [a[0], a[1]], 'b': [b[0], b[1]]})
+            spots.append((mid[0], mid[1], nm))
+            got_n += 1
+        if got_n == 0:
+            print('!! 渡口找不到位置:', name)
+    return pairs
+
+
 def build():
     rnd = random.Random(SEED + 11)
     mask, river_owner, lines = river_mask()
@@ -188,19 +322,26 @@ def build():
 
     # 三寨品字聚拢：山可跨江，但三寨框必须全在陆地；在核心区内自动找陆侧偏移
     def frames_at(vr, vc):
-        return [('熊家寨', vr-16-VILLAGE_GAP//2, vc-9-VILLAGE_GAP//2),
+        # 原著方位：熊家寨在前山（南，朝碧龙江来路）、古月寨在山腰（东）、白家寨在后山（北，近黄龙江与瀑布）
+        return [('白家寨', vr-16-VILLAGE_GAP//2, vc-9-VILLAGE_GAP//2),
                 ('古月寨', vr-16-VILLAGE_GAP//2, vc+8+VILLAGE_GAP//2),
-                ('白家寨', vr+2+VILLAGE_GAP//2,  vc-1)]
+                ('熊家寨', vr+2+VILLAGE_GAP//2,  vc-1)]
+    def in_core(rr, cc):
+        return ((rr-cr0)/CORE_RX)**2 + ((cc-cc0)/CORE_RY)**2 <= 1.0
     def frames_ok(fl):
         for _v, R0, C0 in fl:
             if not (2 <= R0 <= ROWS-FRAME_H-3 and 2 <= C0 <= COLS-FRAME_W-3): return False
+            # 三寨必须整框落在青茅山核心区椭圆内（用户要求：分开但要留在山里）
+            for rr in (R0, R0+FRAME_H):
+                for cc in (C0, C0+FRAME_W):
+                    if not in_core(rr, cc): return False
             sub = mask[R0-3:R0+FRAME_H+3, C0-3:C0+FRAME_W+3]
             if sub.size == 0 or sub.any(): return False
         return True
     FRAME_LOCAL = None
     voffset = None
-    for off_r in (0,-6,-12,-18,-24,-30,6,12,18,24,30):
-        for off_c in (0,-10,-20,10,20,-30,30):
+    for off_r in (0,-6,-12,6,-18,12,-24,18,-30,24,30):
+        for off_c in (-6,-10,0,6,-16,10,16,-20,20,-30,30):
             fl = frames_at(cr0+off_r, cc0+off_c)
             if frames_ok(fl):
                 FRAME_LOCAL = {v: {'R0': R0, 'C0': C0} for v, R0, C0 in fl}
@@ -235,6 +376,8 @@ def build():
     blocked = mask.copy()
     bridge_cells = bridges_for(mask, blocked)
     for r, c in bridge_cells: g[r][c] = BRIDGE
+    bridge_cells = bridge_cells + extra_bridges(g, mask, lines, bridge_cells)
+    ferry_pairs = place_ferries(g, mask, lines, bridge_cells)
     wade_cells = []
     river_pts = [(r, c) for (r, c) in river_owner if 1 <= r < ROWS-1 and 1 <= c < COLS-1]
     rnd.shuffle(river_pts)
@@ -343,29 +486,51 @@ def build():
     # 4) 阶段 2m：24 片青茅山子地点（23 原 + 龟背山），山上 + 山脚外围环带
     #    核心区「禁止外部大区侵占」不等于「禁止子地点」，两者分层；按实际格位避让。
     old_wild = [k for k, v in OLD_PLACES.items() if v.get('类别') != '寨内建筑']
-    sub_names = old_wild + ['龟背山']
+    sub_names = ['白骨原'] + [n for n in old_wild if n != '白骨原']
     sub_occ = (mask == 1).copy()
     for _v, R0, C0 in [(v, fs['R0'], fs['C0']) for v, fs in FRAME_LOCAL.items()]:
         sub_occ[max(0,R0-2):R0+FRAME_H+2, max(0,C0-2):C0+FRAME_W+2] = True
     for name, x, y in centers:
         sub_occ[max(0,x-math.ceil(RX)):x+math.ceil(RX)+1,
                 max(0,y-math.ceil(RY)):y+math.ceil(RY)+1] = True
+    def west_river(r):
+        for c in range(COLS):
+            if g[r][c] == '黄龙江':
+                return c
+        return None
+
+    def crosses_river(r0, c0, r1, c1):
+        # 子地点必须与核心区同侧：核心中心到候选点的连线不得穿过江面
+        n = int(math.hypot(r1-r0, c1-c0) * 2) + 1
+        for i in range(1, n):
+            t = i / n
+            rr = int(round(r0 + (r1-r0)*t)); cc = int(round(c0 + (c1-c0)*t))
+            if 0 <= rr < ROWS and 0 <= cc < COLS and mask[rr, cc]:
+                return True
+        return False
+
     sub_centers = []
+    # 原著硬锚点：白骨原在熊家寨以西，与青茅山外的白骨山是两处
+    FIXED_SUB = {'白骨原': (125, 88)}
     for name in sub_names:
-        found = None
-        for _attempt in range(3000):
-            ang = rnd.random()*2*math.pi
-            rad = 0.40 + 1.30*rnd.random()
-            x = int(cr0 + math.sin(ang)*CORE_RX*rad)
-            y = int(cc0 + math.cos(ang)*CORE_RY*rad)
-            a, b = math.ceil(SUB_RX)+2, math.ceil(SUB_RY)+2
-            if not (a <= x < ROWS-a and b <= y < COLS-b): continue
-            if any(math.hypot(x-p[1], y-p[2]) < SUB_GAP for p in sub_centers): continue
-            box = sub_occ[x-math.ceil(SUB_RX):x+math.ceil(SUB_RX)+1,
-                          y-math.ceil(SUB_RY):y+math.ceil(SUB_RY)+1]
-            if box.any(): continue
-            found = (x, y); break
-        if not found: continue
+        found = FIXED_SUB.get(name)
+        if found is None:
+            for _attempt in range(9000):
+                ang = rnd.random()*2*math.pi
+                rad = 0.35 + 1.20*math.sqrt(rnd.random())
+                x = int(cr0 + math.sin(ang)*CORE_RX*rad)
+                y = int(cc0 + math.cos(ang)*CORE_RY*rad)
+                a, b = math.ceil(SUB_RX)+2, math.ceil(SUB_RY)+2
+                if not (a <= x < ROWS-a and b <= COLS-b): continue
+                if crosses_river(cr0, cc0, x, y): continue
+                if any(math.hypot(x-p[1], y-p[2]) < SUB_GAP for p in sub_centers): continue
+                box = sub_occ[x-math.ceil(SUB_RX):x+math.ceil(SUB_RX)+1,
+                              y-math.ceil(SUB_RY):y+math.ceil(SUB_RY)+1]
+                if box.any(): continue
+                found = (x, y); break
+        if not found:
+            print("!! 撒点失败:", name)
+            continue
         x, y = found
         sub_centers.append((name, x, y))
         edge, deep = 0, 0
@@ -393,6 +558,60 @@ def build():
         sub_occ[x-math.ceil(SUB_RX):x+math.ceil(SUB_RX)+1,
                 y-math.ceil(SUB_RY):y+math.ceil(SUB_RY)+1] = True
         report.append((name, x, y, SUB_RX, SUB_RY, edge, deep, edge+deep))
+
+    # 4b) 江滩刷怪节点：赤龙江 / 碧龙江 各 3 处，依附江边
+    NODE_SPEC = [
+        ('赤龙江', '江口', 0.90, '赤龙江东南端出界域一带的沙洲滩，水阔礁多'),
+        ('赤龙江', '江湾', 0.52, '赤龙江中段大回水湾，淤泥与芦苇丛生'),
+        ('赤龙江', '深水', 0.18, '赤龙江上游深槽，水浑不见底'),
+        ('碧龙江', '碧口', 0.88, '碧龙江上游近源处的碧色浅滩'),
+        ('碧龙江', '碧湾', 0.48, '碧龙江中段静水湾，水草丰茂'),
+        ('碧龙江', '深潭', 0.12, '碧龙江下游出界前的碧色深潭，寒气逼人'),
+        ('黄龙江', '黄口', 0.93, '黄龙江入海口一带的浑黄沙洲，水阔礁多'),
+        ('黄龙江', '黄湾', 0.33, '黄龙江青茅山北麓的回水湾，泥沙淤积成滩'),
+        ('黄龙江', '深淤', 0.62, '黄龙江几字下折段的深淤直槽，水浑不见底'),
+    ]
+    for rname, nname, frac, ndesc in NODE_SPEC:
+        pts = lines.get(rname) or []
+        if not pts:
+            print('!! 江滩没有江线:', nname); continue
+        br, bc = pts[min(len(pts)-1, int(len(pts)*frac))]
+        best = None
+        for rad in range(4, 18):
+            for ang in range(0, 360, 20):
+                a2 = math.radians(ang)
+                rr = int(br + math.sin(a2)*rad)
+                cc2 = int(bc + math.cos(a2)*rad)
+                if not (5 <= rr < ROWS-5 and 5 <= cc2 < COLS-5): continue
+                ok = True
+                for x in range(rr-4, rr+5):
+                    for y in range(cc2-4, cc2+5):
+                        if g[x][y] != '草地': ok = False; break
+                    if not ok: break
+                if ok:
+                    best = (rr, cc2); break
+            if best: break
+        if not best:
+            print('!! 江滩找不到空地:', nname); continue
+        rr, cc2 = best
+        n_edge = 0
+        for x in range(rr-4, rr+5):
+            for y in range(cc2-4, cc2+5):
+                if math.hypot(x-rr, y-cc2) > 4.2: continue
+                if g[x][y] != '草地': continue
+                g[x][y] = nname
+                occupied[x, y] = True
+                n_edge += 1
+        areas[nname] = {
+            '名称': nname, '类别': '江滩',
+            '边缘': nname, '深处': '', 'r': rr, 'c': cc2,
+            'rx': 4.0, 'ry': 4.0,
+            '边缘格数': n_edge, '深处格数': 0,
+            '总格数': n_edge, '边缘厚度': 4.0, '深处比例': 0.0,
+            '流域': rname + '·江滩', '来源': '江滩节点', '可进入': True,
+            '所属江': rname, '说明': ndesc,
+        }
+        report.append((nname, rr, cc2, 4.0, 4.0, n_edge, 0, n_edge))
 
     # 5) 少量竹林 / 山岩（只撒草地，不盖江与区域）
     for _ in range(int(26 * ROWS*COLS / 52800)):
@@ -444,7 +663,7 @@ def build():
         t = g[r][c]
         if t in RIVER_NAMES or t == WADE: return False          # 江不可涉水
         if t in BLOCK_VALS: return False
-        if t == BRIDGE or t == '路' or t == '寨门': return True
+        if t == BRIDGE or t == '渡口' or t == '路' or t == '寨门': return True
         if t == '草地' or t == '竹林' or t == '竹林深处': return True
         if t == '青茅山': return True                            # 核心山体：路可上山，不算历练点地区
         return False                                            # 历练点大区 / 子地点：路不穿
@@ -499,11 +718,11 @@ def build():
     for n in NODES:
         name = n['name']; a = areas[name]
         is_core = name == '青茅山'
-        is_sub = name == '龟背山'
+        is_sub = False
         ptype = '青茅山核心区' if is_core else ('青茅山子地点' if is_sub else '南疆区域')
         note = n['note']
         if is_sub:
-            note = 'SVG 未画龟背山；阶段2m 降为青茅山核心区内的子地点/地貌名（地名不丢）'
+            note = note
         places[name] = {
             '名称': name, '类别': n['cat'], 'r': a['r'], 'c': a['c'],
             '说明': note, '危险': n['cat'] in ('危险','禁地'),
@@ -539,6 +758,43 @@ def build():
                         v['格位'] = {'r': v['r'], 'c': v['c']}
         places[name] = v
 
+    # 江滩节点并入 PLACES
+    NODE_ECO = {
+        '江口': {'生物': ['鱼龙', '鼍龙', '赤鳞鲛'], '材料': ['鱼龙鳞', '鼍龙皮', '赤鳞', '江口蚌珠']},
+        '江湾': {'生物': ['水蟒', '鼍龙幼崽', '河鳄'], '材料': ['蟒皮', '蟒胆', '鳄甲', '鼍龙筋']},
+        '深水': {'生物': ['鼍龙', '蛟龙幼体'], '材料': ['鼍龙皮', '鼍龙骨', '蛟珠', '蛟筋']},
+        '碧口': {'生物': ['鱼龙', '碧鳞鱼', '水猿'], '材料': ['鱼龙鳞', '碧鳞', '水猿皮', '鱼龙血']},
+        '碧湾': {'生物': ['河鳄', '水蟒', '碧甲龟'], '材料': ['鳄甲', '蟒皮', '龟甲', '碧甲片']},
+        '深潭': {'生物': ['蛟龙', '鼍龙', '龙鱼'], '材料': ['蛟珠', '蛟筋', '鼍龙胆', '龙鱼须']},
+        '黄口': {'生物': ['鼍龙', '鱼龙', '蛟龙'], '材料': ['鼍龙皮', '鱼龙鳞', '蛟珠']},
+        '黄湾': {'生物': ['水蟒', '河鳄', '老鼍龙'], '材料': ['蟒皮', '鳄甲', '鼍龙皮']},
+        '深淤': {'生物': ['蛟龙幼体', '水蟒', '蛟龙幼体 · 巨'], '材料': ['蛟筋', '蟒皮', '蛟珠']},
+    }
+    # v0.5.56：九处江滩已在 历练点怪物表.json 挂表（水系怪），档位按离三寨由近及远递进
+    NODE_TIER = {
+        '黄湾': '1转档', '深淤': '2转档', '黄口': '3转档',
+        '江口': '1转档', '江湾': '2转档', '深水': '4转档',
+        '碧口': '2转档', '碧湾': '3转档', '深潭': '5转档',
+    }
+    for nname, a in list(areas.items()):
+        if a.get('类别') != '江滩':
+            continue
+        eco = NODE_ECO.get(nname, {'生物': [], '材料': []})
+        tier = NODE_TIER.get(nname, '1转档')
+        places[nname] = {
+            '名称': nname, '类别': '江滩', 'r': a['r'], 'c': a['c'],
+            '说明': a.get('说明', ''), '危险': True,
+            '状态': '江滩节点：可进入，已挂水系怪表（%s）' % tier,
+            '流域': a['流域'], '来源': '江滩节点', '可进入': True,
+            '遇怪': {'概率': '普通40%', '怪物': '、'.join(eco['生物']),
+                     '状态': '已挂怪表（%s）· 江滩无深处格，首领只在怪表留档' % tier},
+            '生态': {'生物': eco['生物'], '掉落材料': eco['材料'], '所属江': a.get('所属江')},
+            '区域': {'类型': '江滩', '边缘地形': nname, '深处地形': '',
+                     '中心': {'r': a['r'], 'c': a['c']}, '半径': {'rx': a['rx'], 'ry': a['ry']},
+                     '边缘格数': a['边缘格数'], '深处格数': 0,
+                     '总格数': a['总格数'], '边缘厚度': a['边缘厚度']},
+        }
+
     tile_map = {}
     deep_tiles = {}
     for name, a in areas.items():
@@ -571,12 +827,18 @@ def build():
             n = len(cells); judge = L > 3 and Wd > 1 and n > 8
             bamboo_blocks.append({'长': L, '宽': Wd, '格数': n, '判定': judge,
                                   '深处格数': sum(1 for x, y in cells if g[x][y] == '竹林深处')})
+    _core_river_gt0 = any(
+        g[r][c] in RIVER_NAMES
+        for r in range(max(0, cr0-CORE_RX), min(ROWS, cr0+CORE_RX+1))
+        for c in range(max(0, cc0-CORE_RY), min(COLS, cc0+CORE_RY+1))
+        if ((r-cr0)/CORE_RX)**2 + ((c-cc0)/CORE_RY)**2 <= 1.0)
     meta = {
       '竹林块统计': bamboo_blocks,
       '面积倍数': round(ROWS*COLS/1610, 2),
-      '说明': '阶段2m：南疆整图 300×400 / 青茅山核心区 2880 格 / 三寨品字聚拢（寨间距 6）/ '
-              '38 片普通大区 + 1 核心区 + 24 子地点 = 63 片 / 龟背山降级 / '
-              '三条大江贯通 / 江水不可涉水（渡口与浅滩例外）/ 中心距 28',
+      '说明': '阶段2m：南疆整图 %d×%d / 青茅山核心区 %d 格 / 三寨品字聚拢（寨间距 %s）/ '
+              '%d 片普通大区 + 1 核心区 + %d 子地点 = %d 片 / 三条大江贯通 / '
+              '江格不可涉水；桥可步行过江、渡口成对乘船过江（浅滩默认不可通行）/ 最小中心距 %s' % (
+                  ROWS, COLS, core_cells, FRAME_DIST, len(BIG_NODES), len(sub_centers), len(areas), PLACE_GAP),
       'rows': ROWS, 'cols': COLS, '总格数': ROWS*COLS,
       '相对上一版倍数': round(ROWS*COLS/52800, 2), '随机种子': SEED,
       'ERODE': ERODE, 'VIEW_RADIUS': VIEW_RADIUS, 'PATH_MAX_STEPS': PATH_MAX_STEPS,
@@ -584,14 +846,16 @@ def build():
       '出生点': '内城 10×9 与出生格相对寨门偏移逐格不动；三寨全局坐标按核心区重排',
       '青茅山核心区': {'SVG锚点': list(CORE_SVG), '中心': {'r': cr0, 'c': cc0},
                     '半径': {'rx': CORE_RX, 'ry': CORE_RY}, '格数': core_cells,
-                    '倍率': round(core_cells/210, 1), '山跨江': True,
+                    '倍率': round(core_cells/210, 1), '山跨江': _core_river_gt0,
                     '寨群偏移': list(voffset), '寨间距': FRAME_DIST},
       '三寨': {v: {'r0': f['R0'], 'c0': f['C0'], 'birth': NEW_REGIONS[v]['birth']}
                for v, f in FRAME_LOCAL.items()},
-      '大江': {'名称': RIVER_NAMES, '江格数': int(mask.sum()),
-               '贯通修正': '两端延伸到 viewBox 边界，否则只切成 2 块；实测切成 6 块',
-               '通行': '江格不可移动、不可涉水；渡口可通行；浅滩默认不可通行，特殊情况由 canWade 放行'},
-      '渡口格数': len(bridge_cells), '浅滩格数': len(wade_cells),
+      '大江': {'名称': ['赤龙江', '碧龙江', '黄龙江'], '江格数': int(mask.sum()),
+               '贯通修正': '两端延伸到 viewBox 边界；赤一碧二黄三（按江格数），赤碧交一次、赤黄交一次、碧黄不交',
+               '通行': '江格不可移动、不可涉水；桥可步行过江（%d 格）；渡口为成对木栈码头（%d 对），站在渡口经 ferry_cross 乘船到对岸；浅滩默认不可通行，特殊情况由 canWade 放行' % (len(bridge_cells), len(ferry_pairs))},
+      '桥渡机制': '桥 %d 格＝过江木桥（可步行、桥底是水）；渡口 %d 对＝木栈码头（站在渡口经 ferry_cross 乘船到对岸，FERRY_FEE=0、FERRY_CD=1200）；浅滩 %d 格默认不可通行（canWade 放行）' % (
+          len(bridge_cells), len(ferry_pairs), len(wade_cells)),
+      '桥格数': len(bridge_cells), '渡口对数': len(ferry_pairs), '浅滩格数': len(wade_cells),
       '江切陆块': len([s for s in components(mask)[1] if s > 30]),
       '渡口后连通': connected, '路格穿地区': road_through_area, '路段': roads,
       '片区': {'南疆大区': len(BIG_NODES), '青茅山核心区': 1,
@@ -606,6 +870,7 @@ def build():
     return g, NEW_REGIONS, places, areas, tile_map, deep_tiles, {
         'river_tiles': river_tiles,
         'bridge_tiles': [list(x) for x in bridge_cells],
+        'ferry_pairs': ferry_pairs,
         'wade_tiles': [list(x) for x in wade_cells],
         'river_names': RIVER_NAMES,
         'core': {'r': cr0, 'c': cc0, 'rx': CORE_RX, 'ry': CORE_RY,
@@ -630,6 +895,8 @@ def world_js(g, regions, places, areas, tile_map, deep_tiles, extra):
     RIVER_NAMES: {js_obj(extra['river_names'])},
     RIVER_TILES: {js_obj(extra['river_tiles'])},
     BRIDGE_TILES: {js_obj(extra['bridge_tiles'])},
+    FERRY_PAIRS: {js_obj(extra['ferry_pairs'])},
+    FERRY_FEE: 0, FERRY_CD: 1200,
     WADE_TILES: {js_obj(extra['wade_tiles'])},
     BRIDGE: '{BRIDGE}', WADE: '{WADE}',
     CORE_AREA: {{ name: '青茅山', r: {extra['core']['r']}, c: {extra['core']['c']},
@@ -652,6 +919,20 @@ def world_js(g, regions, places, areas, tile_map, deep_tiles, extra):
     if (WORLD.RIVER_NAMES.indexOf(t) >= 0) return false;   // 江水：不可移动、不可涉水
     if (t === WORLD.WADE) return !!wade;                    // 浅滩：仅特殊情况放行
     return t !== '' && t !== '寨墙' && t !== '山岩';
+  }}
+  /** 站在渡口格时返回 {{ pair, to }}，否则 null（v0.5.56 乘船过江） */
+  function ferryOf(r, c) {{
+    const L = WORLD.FERRY_PAIRS || [];
+    for (let i = 0; i < L.length; i++) {{
+      const f = L[i];
+      if (f.a[0] === r && f.a[1] === c) return {{ pair: f, to: f.b }};
+      if (f.b[0] === r && f.b[1] === c) return {{ pair: f, to: f.a }};
+    }}
+    return null;
+  }}
+  function ferryTarget(r, c) {{
+    const f = ferryOf(r, c);
+    return f ? f.to : null;
   }}
   function regionFactionAt(r, c) {{
     for (const k in WORLD.REGIONS) {{
@@ -676,7 +957,8 @@ def world_js(g, regions, places, areas, tile_map, deep_tiles, extra):
   }}
   function isDeepTile(t) {{ return t === '竹林深处' || !!WORLD.DEEP_TILES[t]; }}
   function viewportOf(r, c) {{
-    const k = WORLD.VIEW_RADIUS, r0 = r - k, c0 = c - k, out = [];
+    /* v0.5.0：底图改造——多给一圈供客户端算 Wang 掩码，VIEW_RADIUS 常量不动 */
+    const k = WORLD.VIEW_RADIUS + 1, r0 = r - k, c0 = c - k, out = [];
     for (let rr = r0; rr <= r + k; rr++) {{
       const line = [];
       for (let cc = c0; cc <= c + k; cc++) line.push(tileWorld(rr, cc));
@@ -724,9 +1006,18 @@ def main():
     g, regions, places, areas, tile_map, deep_tiles, extra = build()
     # 阶段2w：后山瀑布 / 花酒传承迁到三寨之间的青茅山地块（上下相邻）
     g[81][109] = '后山瀑布'; g[82][109] = '花酒传承'
+    # 2026-12-16：v6 地图回植旧版大城独有布局（商家城32×32 / 铁家城15×15）与 12 大寨外层石墙 528 格
+    # （v6 重写时丢失；矩阵见 runtime/旧城布局_回植数据.json，逻辑见 runtime/恢复旧城布局.py）
+    sys.path.insert(0, str(ROOT))
+    from 恢复旧城布局 import apply_layout_restore
+    apply_layout_restore(g, places, areas, extra['meta'], verbose=False)
+    # 2026-12-17 r14：三大江与全部水域岸边的「草地」→「水岸」格（只改草地，保留道路/建筑/竹林/山岩/青茅山/地点格）
+    # 放在旧城回植之后，避免回植重算地形计数覆盖水岸；模块内会重算 meta['地形计数'] 并写 meta['水岸格']
+    from 水岸格 import apply_water_shore, SHORE_TILE
+    shore_info = apply_water_shore(g, extra['river_names'], extra['meta'], verbose=False)
     flat = [t for row in g for t in row]
     counts = {k: flat.count(k) for k in
-              ('草地','路','寨墙','山岩','竹林','竹林深处','寨门','渡口','浅滩') +
+              ('草地','水岸','路','寨墙','山岩','竹林','竹林深处','寨门','桥','渡口','浅滩','石墙') +
               tuple(extra['river_names'])}
     data = {
       'meta': extra['meta'] | {'地形计数': counts,
@@ -736,12 +1027,13 @@ def main():
       'PLACE_AREAS': areas, 'PLACE_TILE_MAP': tile_map, 'DEEP_TILES': deep_tiles,
       'RIVER_TILES': extra['river_tiles'], 'BRIDGE_TILES': extra['bridge_tiles'],
       'WADE_TILES': extra['wade_tiles'],
+      'SHORE_TILES': shore_info['坐标'],
     }
     (ROOT/'大地图.json').write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
 
     p = ROOT/'engine.js'; s = p.read_text(encoding='utf-8')
     js = world_js(g, regions, places, areas, tile_map, deep_tiles, extra)
-    pat = re.compile(r'  /\* === WORLD_GRID_BEGIN ===.*?/\* === WORLD_GRID_END === \*/', re.S)
+    pat = re.compile(r'[ \t]*/\* === WORLD_GRID_BEGIN ===.*?/\* === WORLD_GRID_END === \*/', re.S)
     if not pat.search(s): raise SystemExit('engine.js 缺 WORLD_GRID 标记块')
     p.write_text(pat.sub(lambda m: js, s, count=1), encoding='utf-8')
 
@@ -757,6 +1049,8 @@ def main():
         len(extra['wade_tiles']), extra['meta']['江切陆块'],
         extra['meta']['渡口后连通']))
     print('  路段 %s' % extra['meta']['路段'])
+    print('  水岸格 %d 格（只改草地；来源：%s）' % (
+        shore_info['格数'], shore_info['邻水来源分布']))
     print('  最小中心距 %.2f / 大区每片最小 %d 格' % (
         PLACE_GAP, min(a['总格数'] for k, a in areas.items()
                        if k not in ('青茅山',) and a['总格数'] > 100)))

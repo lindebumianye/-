@@ -16,6 +16,23 @@ local.properties.*
 tapsdk*.properties
 *.tapcred
 
+# ===== 令牌 / 私钥 / 口令：只在本地保留，绝不入库 =====
+# 删文件是删文件，忽略是忽略：这里只做忽略，不碰磁盘上的文件
+*.pem
+!runtime/tools/hotfix_keys/public.pem
+*.key
+*.jks
+*.p12
+*.pfx
+*token*.txt
+*token*.json
+*token*.properties
+*token*.env
+*密钥*.txt
+*口令*.txt
+*凭证*.txt
+*.env
+
 # ===== v0.2.0 新增排除 =====
 runtime/tools/hotfix_keys/private.pem
 runtime/server/data/

@@ -32,8 +32,24 @@ def rd(p):return io.open(p,encoding='utf-8').read()
 def sha(b):return hashlib.sha256(b).hexdigest()
 def bump(v):
     m=re.match(r'^v(\d+)\.(\d+)\.(\d+)$',v)
-    if not m:raise SystemExit('版本号格式不对：'+v+'（应形如 v0.1.0）')
+    if not m:raise SystemExit('版本号格式不对：'+v+'（应形如 v0.3.0）')
     return 'v%s.%s.%d'%(m.group(1),m.group(2),int(m.group(3))+1)
+
+def parts(v):
+    m=re.match(r'^v?(\d+)\.(\d+)\.(\d+)',(v or '').strip())
+    if not m:return (0,0,0)
+    return (int(m.group(1)),int(m.group(2)),int(m.group(3)))
+
+def builtin_version():
+    """读 gradle.properties 的 QM_APP_VERSION = APK 内置前端版本，热更不得低于它"""
+    gp=os.path.join(ROOT,'..','gradle.properties')
+    try:
+        for line in io.open(gp,encoding='utf-8'):
+            if line.strip().startswith('QM_APP_VERSION='):
+                return line.strip().split('=',1)[1].strip()
+    except Exception:
+        pass
+    return ''
 
 ap=argparse.ArgumentParser()
 ap.add_argument('note',nargs='*',help='本次改动说明')
@@ -52,8 +68,14 @@ note=' '.join(a.note) or '热更新'
 man=json.loads(rd(MAN))
 cur=json.loads(man['payload'])
 new_ver=(a.force_version.strip() or bump(cur['version']))
-if not re.match(r'^v0\.1\.\d+$',new_ver):
-    raise SystemExit('版本格式不对：'+new_ver)
+if not re.match(r'^v\d+\.\d+\.\d+$',new_ver):
+    raise SystemExit('版本格式不对：'+new_ver+'（应形如 v0.3.1）')
+# 防事故：热更版本低于 APK 内置版本时，装新包的用户会被旧热更盖掉前端
+#（12-11 的事故就是内置 v0.3.0 被线上 v0.2.1 覆盖，原因是原生只比最后一段数字）
+_builtin=builtin_version()
+if _builtin and parts(new_ver)<=parts(_builtin):
+    raise SystemExit('[拒绝] 热更版本 %s 不高于 APK 内置 %s：装了新包的用户会被旧前端盖掉。'
+                     '请至少发 %s 或更高的版本。'%(new_ver,_builtin,bump(_builtin)))
 key=serialization.load_pem_private_key(open(PRIV,'rb').read(),password=None)
 
 if a.disable:

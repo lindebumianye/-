@@ -12,7 +12,7 @@
   var W = { E: 2.0, F: 2.0, M: 1.0, T: 1.5, R: 0.5, S: 1.0 };
   var D_MAX = Math.sqrt(2 + 2 + 1 + 1.5 + 0.5 + 1); // ≈2.8284
   var CFG = {
-    tauShare: 0.55, rareV_R: 4.0, rareShare: 0.50,
+    tauShare: 0.65, minQty: 3, rareV_R: 4.0, rareShare: 0.50,
     rareBaseP: 0.15, rarePPerR: 0.10, rareHardCap: 2, maxProtoGap: 2,
     matchPerfect: 0.85, matchVariant: 0.60,
     elemMinFloor: 2.0, elemMinRatio: 0.70, mainElemMin: 2.0, coverMin: 1.0,
@@ -22,10 +22,11 @@
     hardDeviationMatch: 0.68, hardDeviationP: 0.92,
     recycleW: 0.40, refineBonusScale: 0.60,
     refineBonusCap: 0.20, refineBonusFloor: -0.20,
-    refineFreePenalty: 0.20, refineRateFloor: 0.05
+    refineFreePenalty: 0.20, refineRateFloor: 0.05,
+    benmingBonus: 0.10   // v1.5：投料含「本命蛊」（items 里带 本命:true）→ 成功率 +10 个百分点（加算，封顶 1）
   };
   var NEUTRAL_ELEM_D = 0.55, BLAST_S = 4.5;
-  var ALGO_VERSION = 'v1.0 + 跨转防刷v1.1 + 元素成分闸门/偏差失败率v1.2 + 蛊回炉/合炼联动v1.3';
+  var ALGO_VERSION = 'v1.0 + 跨转防刷v1.1 + 元素成分闸门/偏差失败率v1.2 + 蛊回炉/合炼联动v1.3 + 投料≥3份·变体转数闸v1.4 + 本命蛊投料v1.5';
 
   function cfgOf(c) {
     var o = {}; for (var k in CFG) o[k] = CFG[k];
@@ -33,7 +34,20 @@
     return o;
   }
   function weight(m) { return m.T * (1 + m.R * 0.2); }
+  /* v0.5.40：元素名归一。材料侧是「风 / 星 / 食」，原型侧是「风道 / 星道 / 食道」，
+     不归一的话元素成分闸门永远缺「X道」，绝大部分蛊根本炼不出来。 */
+  function elNorm(e) { return String(e == null ? '' : e).replace(/道$/, ''); }
   function r4(x) { return Math.round(x * 10000) / 10000; }
+  /* v1.5：投料清单里是否含「本命蛊」条目（服务端/客户端都只传 本命:true 标记，不传实例 id） */
+  function hasBenming(items) {
+    var hit = false;
+    (items || []).forEach(function (it) {
+      if (!it) return;
+      var f = it['本命'];
+      if (f === true || f === 1 || f === '1' || f === 'true' || f === '本命') hit = true;
+    });
+    return hit;
+  }
 
   function calcPoolVector(items, mats, c) {
     c = cfgOf(c);
@@ -47,7 +61,7 @@
       var w = weight(m) * qty * (kind === '蛊' ? c.recycleW : 1.0);
       totalW += w;
       var e = m.E || {};
-      for (var el in e) E[el] = (E[el] || 0) + Number(e[el]) * w;
+      for (var el in e) { var elN = elNorm(el); E[elN] = (E[elN] || 0) + Number(e[el]) * w; }
       F += Number(m.F) * w; M += Number(m.M) * w; T += Number(m.T) * w;
       R += Number(m.R) * w; S += Number(m.S) * w;
       used.push({ '名称': name, '数量': qty, T: m.T, R: m.R, w: w,
@@ -102,7 +116,7 @@
   }
 
   function vectorDistance(V, P) {
-    var ve = V['主元素'], pe = P['主元素'] || '通用';
+    var ve = elNorm(V['主元素']), pe = elNorm(P['主元素'] || '通用');
     var vv = V['主元素值'], pv = Number(P['主元素值'] || 0), de;
     if (ve === pe) de = Math.abs(vv - pv) / 5;
     else if (ve === '通用' || pe === '通用') de = NEUTRAL_ELEM_D;
@@ -123,7 +137,7 @@
     if (!total) total = 1;
     // 分散投料短路：无任何主导元素时，「待考/通用」蛊会成为万能兜底，必须先挡掉
     if (top < c.mainElemMin) {
-      var need0 = (P['必需元素'] || []).filter(function (e) { return e && e !== '通用'; });
+      var need0 = (P['必需元素'] || []).map(elNorm).filter(function (e) { return e && e !== '通用'; });
       return {
         '通过': false, '必需元素': need0, '命中元素': [], '缺失元素': need0.slice(),
         '无关元素': {}, '覆盖率': 0, '污染度': 0, '污染度上限': 0,
@@ -133,7 +147,7 @@
     }
     var coverThr = c.elemMinFloor;
     var foreignThr = Math.max(top * c.elemMinRatio, c.elemMinFloor);
-    var need = (P['必需元素'] || []).filter(function (e) { return e && e !== '通用'; });
+    var need = (P['必需元素'] || []).map(elNorm).filter(function (e) { return e && e !== '通用'; });
     var allow = {}; need.forEach(function (e) { allow[e] = 1; }); allow['通用'] = 1;
     var hit = [], missing = [], foreignElems = {}, foreign = 0;
     need.forEach(function (e) {
@@ -196,12 +210,20 @@
     };
   }
 
-  function pickVariant(V, P, L, ti, c) {
+  function pickVariant(V, P, L, ti, c, protos) {
     c = cfgOf(c);
+    var pmap = {};
+    if (protos) protos.forEach(function (p) { if (p && p['名称']) pmap[p['名称']] = p; });
+    // v1.4：变体不得越出本次产出的转数。旧版 1 转原型挂 3 转变体（三星在天/光栅/血月），
+    // 投几份低转材料就能拿到三转蛊，这是「低转材料炼出三四转」的主要漏洞。
+    function vT(v) {
+      var p = pmap[v['名称']];
+      return p ? Number(p['T'] || 1) : 1;
+    }
     var pool = P['变体池'] || [], by = function (t) {
-      return pool.filter(function (v) { return v['类型'] === t; });
+      return pool.filter(function (v) { return v['类型'] === t && vT(v) <= L; });
     };
-    var ve = V['主元素'], pe = P['主元素'] || '通用';
+    var ve = elNorm(V['主元素']), pe = elNorm(P['主元素'] || '通用');
     var de = V['主元素值'] - Number(P['主元素值'] || 0), extra = {};
     var top = 0, k; for (k in V.E) if (V.E[k] > top) top = V.E[k];
     var thr = Math.max(top * c.elemMinRatio, c.elemMinFloor);
@@ -258,6 +280,15 @@
     if (allowHidden === undefined) allowHidden = true;
     var V = calcPoolVector(items, mats, c);
     if (!V) return { '结果': '失败', '原因': '材料池为空或材料名未在向量表登记' };
+    // v1.4：投料份数下限（按份数算，同一种投多份也计份）
+    var qty = 0;
+    (items || []).forEach(function (it) {
+      qty += Math.max(1, parseInt(it['数量'] || it.qty || 1, 10) || 1);
+    });
+    if (qty < c.minQty) return {
+      '结果': '投料不足', '材料池': V, '转数闸': { L: 1, '投料份数': qty },
+      '原因': '玉盘至少要投 ' + c.minQty + ' 份材料（当前 ' + qty + ' 份）'
+    };
     var ti = effectiveTurn(V, c, rng), L = ti.L;
     var pmap = {}; protos.forEach(function (p) { pmap[p['名称']] = p; });
     var mt = matchPrototype(V, L, protos, c, true), P = mt.P, match = mt.match;
@@ -266,11 +297,15 @@
     var fp = gate ? failureProbability(eff, gate, c) : { p: 1, reason: '无可用原型' };
     var pFail = fp.p, failReason = fp.reason;
     if (mt.blocked) { pFail = 1; failReason = '元素成分闸门·全部候选不合格'; }
+    /* v1.5：投料含本命蛊 → 失败概率 −10 个百分点（即成功率 +10%）；元素闸门全否等硬闸门不加成 */
+    var bmB = hasBenming(items) ? Math.max(0, Number(c.benmingBonus) || 0) : 0;
+    var pFailRaw = pFail;
+    if (bmB > 0 && !mt.blocked) pFail = Math.max(0, r4(pFail - bmB));
     var res = {
       '版本': ALGO_VERSION, '材料池': V, '转数闸': ti,
       '匹配度': r4(match), '有效匹配度': r4(eff),
       '元素闸门': gate, '候选闸门全否': mt.blocked,
-      '失败概率': pFail, '失败判定依据': failReason,
+      '失败概率': pFail, '基础失败概率': pFailRaw, '本命加成': bmB, '失败判定依据': failReason,
       '候选TOP5': mt.top5, '产出转数': L, '原型': P ? P['名称'] : null
     };
     if (!P) { res['结果'] = '失败'; res['原因'] = '材料等级 L=' + L + ' 无可用原型'; return res; }
@@ -286,7 +321,8 @@
     if (allowHidden && V.R >= 4 && eff < c.matchPerfect && gate && gate['通过']) {
       var hp = (V.R - 3) * 0.10 + (1 - eff) * 0.20;
       var hid = (P['隐藏原型'] || []).filter(function (h) {
-        return h && pmap[h] && (mt.gates[h] || elementGate(V, pmap[h], c))['通过'];
+        return h && pmap[h] && Number(pmap[h]['T'] || 1) <= L &&
+               (mt.gates[h] || elementGate(V, pmap[h], c))['通过'];
       });
       if (hid.length && rng.random() < hp) {
         var hv = calcFinalValues(P, V, eff, L);
@@ -301,7 +337,7 @@
       res['结果'] = '完美匹配'; res['产物'] = P['名称']; res['产物转数'] = L;
       res['产物类别'] = P['产物类别']; res['变体类型'] = 'none'; res['计算'] = fv0; return res;
     }
-    var pk = pickVariant(V, P, L, ti, c);
+    var pk = pickVariant(V, P, L, ti, c, protos);
     var fv = calcFinalValues(P, V, eff, L, pk.v, pk.type), name, typ;
     if (pk.v) { name = pk.v['名称']; typ = pk.type; }
     else {
@@ -342,6 +378,18 @@
     var P = targetProto, gate = elementGate(V, P, c);
     var raw = 1 - vectorDistance(V, P) / D_MAX;
     var eff = effectiveMatch(raw, gate, c);
+    // v1.4：投料份数下限，与自创路径同一口径
+    var qty = 0;
+    (items || []).forEach(function (it) {
+      qty += Math.max(1, parseInt(it['数量'] || it.qty || 1, 10) || 1);
+    });
+    if (qty < c.minQty) {
+      return { '可自由合炼': false, '目标': P['名称'], '目标转数': Number(P.T),
+        '材料池': V, '转数闸': { L: 1, '投料份数': qty },
+        '缺口': ['投料不足：至少要投 ' + c.minQty + ' 份（当前 ' + qty + ' 份）'],
+        '原因': '投料不足：至少要投 ' + c.minQty + ' 份（当前 ' + qty + ' 份）',
+        '成功率修正': 0, '匹配度': 0, '有效匹配度': 0, '失败概率': 1 };
+    }
     var ti = effectiveTurn(V, c, rng), L = ti.L;
     var fp = failureProbability(eff, gate, c), gaps = [];
     if (!gate['通过']) {
@@ -386,12 +434,44 @@
     (recipe['输入材料'] || []).forEach(function (m) {
       if ((have[m] || 0) < 1) missing.push(m);
     });
-    var fixedOk = !!recipe['可合炼'] && missing.length === 0;
+    /* v0.5.48：类别投料（如「任意九颗兽王眼」）——按材料上的布尔标记计数，不绑具体名称 */
+    var catMissing = [];
+    (recipe['输入类别'] || []).forEach(function (cd) {
+      var need = parseInt(cd['数量'] || 1, 10), tag = String(cd['类别'] || ''), got = 0, n;
+      for (n in have) {
+        var mm = mats && mats[n];
+        if (mm && mm[tag] === true) got += have[n];
+      }
+      if (got < need) catMissing.push(tag + '×' + need + '（现有 ' + got + '）');
+    });
+    var fixedOk = !!recipe['可合炼'] && missing.length === 0 && catMissing.length === 0;
     var vec = refineVectorCheck(items, targetProto, mats, guMat, c, rng);
-    var base = Number(recipe['成功率'] || 0), path, rate, reason;
+    var base = Number(recipe['成功率'] || 0), path, rate, reason, fit = null;
     if (fixedOk) {
       path = '配方'; rate = Math.min(1, base);
-      reason = '固定配方输入齐备，走既有 refineCheck / refineRoll';
+      /* v0.5.49：基数契合 —— 固定的配方也要把投料六维对上目标蛊，对不上就打折 */
+      var opt = recipe['基数校验'];
+      if (opt) {
+        var pool2 = {}, k2;
+        for (k2 in mats) pool2[k2] = mats[k2];
+        if (guMat) for (k2 in guMat) pool2[k2] = guMat[k2];
+        var V2 = calcPoolVector(items, pool2, c), eff2 = 0;
+        if (V2 && targetProto) {
+          /* v0.5.50b：基数校验只比「形态/方式/品阶/规模 + 主元素名称」四个真维度。
+             转数由配方锁死；元素浓度（主元素值）属于回炉后必然被摊薄的部分，不参与比对 */
+          var P2 = {}; for (var kp in targetProto) P2[kp] = targetProto[kp];
+          P2.T = V2.T;
+          P2['主元素值'] = V2['主元素值'];
+          eff2 = effectiveMatch(1 - vectorDistance(V2, P2) / D_MAX,
+            elementGate(V2, P2, c), c);
+        }
+        var thr = Number(opt['阈值'] || 0.85), add = Number(opt['加成'] || 0), cut = Number(opt['粗配系数'] || 0.6);
+        fit = { '匹配度': r4(eff2), '阈值': thr };
+        if (eff2 >= thr) rate = Math.min(0.98, base + add);
+        else if (eff2 >= thr - 0.15) rate = base;
+        else { rate = base * cut; fit['判定'] = '粗配降档'; }
+      }
+      reason = '固定配方输入齐备' + (fit ? ('，基数匹配 ' + fit['匹配度']) : '') + '，走既有 refineCheck / refineRoll';
     } else if (vec['可自由合炼']) {
       path = '自由向量';
       rate = Math.max(c.refineRateFloor,
@@ -399,20 +479,26 @@
       reason = '未凑齐固定配方，但投入向量与目标蛊足够相关（成功率低于配方路径）';
     } else {
       path = '不可合炼'; rate = 0;
-      reason = '固定配方缺：' + (missing.join('、') || '无') + '；自由路径：' + vec['原因'];
+      reason = '固定配方缺：' + (missing.concat(catMissing).join('、') || '无') + '；自由路径：' + vec['原因'];
     }
+    /* v1.5：投料含本命蛊 → 成功率 +10 个百分点（加算，封顶 1）；不可合炼不加成 */
+    var bmR = (path !== '不可合炼' && hasBenming(items)) ? Math.max(0, Number(c.benmingBonus) || 0) : 0;
+    var rateRaw = rate;
+    if (bmR > 0) rate = Math.min(1, rate + bmR);
     return {
       '配方编号': recipe['编号'], '配方名': recipe['配方名'],
       '目标蛊': recipe['输出蛊虫'], '路径': path,
       '可合炼': path !== '不可合炼', '成功率': r4(rate),
+      '基础成功率': r4(rateRaw), '本命加成': bmR,
       '配方成功率': r4(base), '成功率修正': vec['成功率修正'],
       '自由路径惩罚': c.refineFreePenalty,
-      '固定路径缺口': missing, '自由路径': vec, '说明': reason
+      '固定路径缺口': missing.concat(catMissing), '自由路径': vec, '基数契合': fit, '说明': reason
     };
   }
 
   return {
     VERSION: '3c-3', ALGO_VERSION: ALGO_VERSION, W: W, D_MAX: D_MAX, CFG: CFG,
+    hasBenming: hasBenming,
     calcPoolVector: calcPoolVector, effectiveTurn: effectiveTurn,
     vectorDistance: vectorDistance, elementGate: elementGate,
     effectiveMatch: effectiveMatch, failureProbability: failureProbability,

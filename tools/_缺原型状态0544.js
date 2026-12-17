@@ -1,0 +1,13 @@
+const fs = require('fs'), path = require('path');
+const ROOT = 'E:/安卓工程';
+const rd = f => JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/^\uFEFF/, ''));
+const CRAFT = rd('server/自创蛊_运行时.json');
+const CX = (() => { const d = rd('修订图鉴数据.json'); return Array.isArray(d.蛊虫) ? d.蛊虫 : Object.values(d.蛊虫); })();
+const P = CRAFT.原型;
+const rows = CX.filter(g => !P[String(g.名称).trim()] && (Number(g.转数) || 1) <= 5);
+const tally = {};
+rows.forEach(g => { const k = (g.状态 || '空') + ' | ' + (g.落地 || '').slice(0, 40); tally[k] = (tally[k] || 0) + 1; });
+console.log('缺原型 1~5 转 ' + rows.length + ' 只，按状态/落地分组：');
+Object.keys(tally).sort((a, b) => tally[b] - tally[a]).forEach(k => console.log('  [' + tally[k] + '] ' + k));
+console.log('\n逐条：');
+rows.forEach(g => console.log('  ' + g.名称 + '(' + g.转数 + ') 流派=' + (g.流派 || '') + ' 状态=' + (g.状态 || '') + ' 落地=' + String(g.落地 || '').slice(0, 30)));

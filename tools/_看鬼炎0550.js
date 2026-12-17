@@ -1,0 +1,17 @@
+const fs = require('fs');
+const W = 'E:/安卓工程/';
+const A = require(W + '自创蛊_算法.js');
+const RT = JSON.parse(fs.readFileSync(W + 'server/自创蛊_运行时.json', 'utf8'));
+const MATS = RT['材料'], GUS = RT['投料视图'], P = RT['原型'], R = RT['配方']['HL020'];
+const POOL = Object.assign({}, MATS, GUS);
+const it = [];
+(R['输入蛊虫解析'] || []).forEach(x => { if (!x['泛称']) it.push({ 名称: x.n, 数量: parseInt(x.q || 1, 10) }); });
+(R['输入材料'] || []).forEach(m => it.push({ 名称: m, 数量: 1 }));
+const V = A.calcPoolVector(it, POOL), tp = P[R['输出蛊虫']];
+const P2 = Object.assign({}, tp, { T: V.T, 主元素值: V['主元素值'] });
+const raw = 1 - A.vectorDistance(V, P2) / A.D_MAX, gate = A.elementGate(V, P2);
+console.log('HL020 ' + R['配方名'] + ' → ' + R['输出蛊虫'] + ' 成功率 ' + R['成功率']);
+console.log('投料 ' + JSON.stringify(it.map(x => x['名称'])));
+console.log('V：主' + V['主元素'] + '@' + V['主元素值'] + ' E=' + JSON.stringify(V.E) + ' F/M/R/S=' + [V.F, V.M, V.R, V.S].join('/'));
+console.log('P：主' + tp['主元素'] + '@' + tp['主元素值'] + ' E=' + JSON.stringify(tp.E) + ' F/M/R/S=' + [tp.F, tp.M, tp.R, tp.S].join('/') + ' 必需=' + JSON.stringify(tp['必需元素']));
+console.log('匹配 ' + raw.toFixed(3) + ' 污染 ' + gate['污染度'] + ' 有效 ' + A.effectiveMatch(raw, gate).toFixed(3));

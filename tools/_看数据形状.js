@@ -1,0 +1,18 @@
+const fs = require('fs');
+const W = 'E:/安卓工程/';
+const RT = JSON.parse(fs.readFileSync(W + 'server/自创蛊_运行时.json', 'utf8'));
+console.log('顶层键：', Object.keys(RT).join(','));
+const mats = RT['投料视图'] || RT['材料'];
+console.log('投料视图条数', Object.keys(mats).length);
+const eyes = Object.keys(mats).filter(k => /兽王眼|王眼/.test(k));
+console.log('投料视图里带「王眼」的：', eyes.length, eyes.slice(0, 6).join(','));
+const src = RT['材料'] || {};
+const eyes2 = Object.keys(src).filter(k => /兽王眼/.test(k));
+console.log('材料表里带兽王眼：', eyes2.length, eyes2.slice(0, 4).join(','));
+if (eyes2[0]) console.log('样例材料对象：', JSON.stringify(src[eyes2[0]]));
+const anyMat = Object.keys(mats).find(k => mats[k] && mats[k]['E']);
+console.log('投料视图样例：', anyMat, JSON.stringify(mats[anyMat]));
+console.log('原型样例：', JSON.stringify(RT['原型']['月光蛊']));
+console.log('HL003：', JSON.stringify(RT['配方']['HL003']));
+console.log('HL008：', JSON.stringify(RT['配方']['HL008']));
+const pb = RT['配方']['HL008']; console.log('HL008 目标原型：', JSON.stringify(RT['原型'][pb['输出蛊虫']]));

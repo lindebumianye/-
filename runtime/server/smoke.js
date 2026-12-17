@@ -1183,6 +1183,33 @@ async function waitServer() {
   // 注：真实协议闭环（stall_list / gu_refine / 本命蛊）在独立冒烟 smoke-3a.js 里跑，
   // 这里只做静态同源断言，避免与 1000+ 行主冒烟的客户端状态互相干扰。
 
+  // ===== v0.5.16：视口最外圈（半径 = VIEW_RADIUS+1 = 8）必须能直接寻路 =====
+  {
+    let okEdge = false, whyEdge = '';
+    for (let attempt = 0; attempt < 4 && !okEdge; attempt++) {
+      const snapEdge = A.lastSnap();
+      const pA = snapEdge && snapEdge.player;
+      if (!pA) { whyEdge = '拿不到快照'; break; }
+      let tgt = null;
+      for (let dr = -8; dr <= 8 && !tgt; dr++) for (let dc = -8; dc <= 8; dc++) {
+        if (Math.max(Math.abs(dr), Math.abs(dc)) !== 8) continue;      // 只要最外一圈
+        const r = pA.mapR + dr, c = pA.mapC + dc;
+        if (!E.passableWorld(r, c)) continue;
+        const q = E.findPathWorld(pA.mapR, pA.mapC, r, c);
+        if (q && q.length) { tgt = { r: r, c: c }; break; }
+      }
+      if (!tgt) { whyEdge = '最外圈找不到可通行目标'; break; }
+      A.inbox.length = 0;
+      snd(A, { type: 'move_path', r: tgt.r, c: tgt.c });
+      const mv = await A.wait(m => (m.type === 'snapshot' && m.player &&
+          (m.player.moving || (m.player.pathQueue || []).length)) ||
+        (m.type === 'toast' && m.warn), 8000).catch(() => null);
+      if (mv && mv.type === 'snapshot') okEdge = true;
+      else { whyEdge = mv ? mv.msg : '无响应'; await sleep(1200); }
+    }
+    chk(okEdge, 'v0.5.16：视口最外圈（±8 格）可直接寻路' + (okEdge ? '' : '（' + whyEdge + '）'));
+  }
+
   console.log('\n[smoke] 结果：' + (bad.length ? 'FAIL\n - ' + bad.join('\n - ') : 'ALL_OK — 服务端联机阶段2t（8 条裁定 + 合炼 / 材料 / 图鉴 + 2s/2r 成果）闭环全部通过'));
     if (bad.length) console.log('\n--- 服务端输出 ---\n' + out.slice(-2500));
     process.exitCode = bad.length ? 1 : 0;

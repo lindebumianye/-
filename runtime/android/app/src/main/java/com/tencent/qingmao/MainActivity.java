@@ -1,4 +1,4 @@
-package com.tencent.qingmao;
+package game.taptap.gxz;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -196,6 +196,15 @@ public class MainActivity extends Activity {
             hotfixStatus = "内置版本（原生升级后重置）";
         }
         String applied = prefs.getString(K_APPLIED, "");
+        // v0.3.1 兜底：已应用的热更若比 APK 内置版本还旧，直接作废并回退内置前端。
+        // 修「线上挂着旧热更把新 APK 内置资源盖掉」这一类事故，不用玩家卸载重装。
+        if (!applied.isEmpty() && patchNum(applied) < patchNum(BuildConfig.QM_APP_VERSION)) {
+            deleteDir(currentDir());
+            prefs.edit().remove(K_APPLIED).putBoolean(K_PENDING, false)
+                    .putString(K_STATUS, "热更版本低于内置版本，已回退内置前端").apply();
+            hotfixStatus = "旧热更已作废（低于内置 " + BuildConfig.QM_APP_VERSION + "）";
+            applied = "";
+        }
         if (!applied.isEmpty()) { hotfixVersion = applied; hotfixStatus = "热更 " + applied; }
         else hotfixVersion = BuildConfig.QM_APP_VERSION;
 
@@ -312,9 +321,12 @@ public class MainActivity extends Activity {
             String applied0 = prefs.getString(K_APPLIED, "");
             if (ver.equals(applied0)) { setStatus("已是最新 " + ver); return; }
             // D 档：热更不得把 APK 内置的新前端降级成旧版
-            //（例：内置 v0.1.5、服务端仍挂 v0.1.4 清单时，直接跳过下载）
-            if (applied0.isEmpty() && patchNum(ver) <= patchNum(BuildConfig.QM_APP_VERSION)) {
-                setStatus("内置版本已最新 " + BuildConfig.QM_APP_VERSION); return;
+            // v0.3.1 修复：原实现只比最后一段数字（patchNum），v0.2.1 的 1 > v0.3.0 的 0，
+            // 于是「内置 v0.3.0 + 线上挂 v0.2.1」会被判成可升级，热更直接盖掉 APK 内置的新前端。
+            // 改成完整三段比较（major.minor.patch），并同时用「已应用版本」兜底，双保险。
+            String base0 = applied0.isEmpty() ? BuildConfig.QM_APP_VERSION : applied0;
+            if (patchNum(ver) <= patchNum(base0)) {
+                setStatus("内置 " + BuildConfig.QM_APP_VERSION + " 已最新 · 已忽略更旧的热更 " + ver); return;
             }
             String zipName = o.optString("zip", "");
             if (zipName.isEmpty() || !zipName.endsWith(".zip") || zipName.contains("/") || zipName.contains("..")) {
@@ -374,18 +386,21 @@ public class MainActivity extends Activity {
     private static String normalizeSig(String s) {
         return (s == null ? "" : s.replace(":", "").replace(" ", "").trim().toLowerCase(Locale.US));
     }
-    /** v0.2.0：比较改完整语义序，v0.2.0(200) > v0.1.8(108)。
-     *  否则主版本升级后，服务端残留的旧 v0.1.x 清单（末位 8）会被误判为
-     *  「比内置 v0.2.0 新」，把 APK 内的新前端覆盖掉。 */
     private static int patchNum(String v) {
+        // v0.3.1：改成完整三段语义比较。原实现只取最后一段数字，
+        // 「内置 v0.3.0 / 线上 v0.2.1」会算成 1 > 0，热更把新包的前端盖成旧版。
+        // 这里按 major/minor/patch 加权，函数名保持不变（契约要求），溢出风险由 int 上限兜住。
+        int[] p = {0, 0, 0};
         try {
-            java.util.regex.Matcher mm = java.util.regex.Pattern
-                    .compile("^v(\\d+)\\.(\\d+)\\.(\\d+)$")
-                    .matcher(v == null ? "" : v.trim());
-            if (mm.matches()) return Integer.parseInt(mm.group(1)) * 10000
-                    + Integer.parseInt(mm.group(2)) * 100 + Integer.parseInt(mm.group(3));
-            return Integer.parseInt(v.substring(v.lastIndexOf('.') + 1));
-        } catch (Exception e) { return 0; }
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("(\\d+)\\.(\\d+)\\.(\\d+)").matcher(v == null ? "" : v.trim());
+            if (m.find()) {
+                p[0] = Integer.parseInt(m.group(1));
+                p[1] = Integer.parseInt(m.group(2));
+                p[2] = Integer.parseInt(m.group(3));
+            }
+        } catch (Exception ignored) { }
+        return p[0] * 10000 * 10000 + p[1] * 10000 + p[2];
     }
 
     /** 主防线：APK 签名证书 SHA-256 指纹，防二次签名 / 改包重签。留空则不启用。 */

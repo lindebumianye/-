@@ -21,7 +21,10 @@
 import io,os,re,sys,json,base64,hashlib,zipfile,datetime,argparse,glob
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HD=os.path.join(ROOT,'hotfix');KD=os.path.join(ROOT,'tools','hotfix_keys')
-ASSETS=os.path.join(ROOT,'android','app','src','main','assets')
+# v0.4.0 起仓库主资产目录是 app/src/main/assets（旧的 android/app/... 已不存在）
+_CANDS=[os.path.join(ROOT,'app','src','main','assets'),
+        os.path.join(ROOT,'runtime','android','app','src','main','assets')]
+ASSETS=next((p for p in _CANDS if os.path.isdir(p)),_CANDS[0])
 PRIV=os.path.join(KD,'private.pem')
 MAN=os.path.join(HD,'manifest.json')
 
@@ -46,13 +49,17 @@ ap.add_argument('--invite-code',dest='invite_code',default='',
                 help='D 档 / 6b：随清单下发公开邀请码')
 ap.add_argument('--with-art',action='store_true',
                 help='把 lh_*.png 一并打进热更包（仅存量老 APK 过渡用，默认不带）')
+ap.add_argument('--meta-only',dest='meta_only',action='store_true',
+                help='只打包 BUILD_ID.json（约 1KB）：小型适配用，前端大包随 APK 内置、不走热更')
+ap.add_argument('--min-native',dest='min_native',type=int,default=0,
+                help='最低原生壳 versionCode；不填沿用清单原值')
 a=ap.parse_args()
 note=' '.join(a.note) or '热更新'
 
 man=json.loads(rd(MAN))
 cur=json.loads(man['payload'])
 new_ver=(a.force_version.strip() or bump(cur['version']))
-if not re.match(r'^v0\.1\.\d+$',new_ver):
+if not re.match(r'^v\d+\.\d+\.\d+$',new_ver):
     raise SystemExit('版本格式不对：'+new_ver)
 key=serialization.load_pem_private_key(open(PRIV,'rb').read(),password=None)
 
@@ -68,6 +75,9 @@ if a.disable:
 
 # 唯一前端来源：安卓 assets（与 server/client.html 由出包.py 保证同源）
 FILES=['client.html','engine.js','自创蛊_算法.js','BUILD_ID.json']
+if a.meta_only:
+    # 小型适配：只下发版本号，前端整包随 APK 内置，避免每版重推 ~4 MB
+    FILES=['BUILD_ID.json']
 blobs={}
 for fn in FILES:
     p=os.path.join(ASSETS,fn)
@@ -110,8 +120,8 @@ zb=open(zp,'rb').read()
 
 obj={
   'version':new_ver,
-  'base':'v0.1',
-  'min_native':int(cur.get('min_native',16)),
+  'base':'v'+'.'.join(new_ver[1:].split('.')[:2]),
+  'min_native':int(a.min_native or cur.get('min_native',16)),
   'note':note,
   'zip':zip_name,
   'zip_sha256':sha(zb),

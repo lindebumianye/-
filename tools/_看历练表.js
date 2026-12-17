@@ -1,0 +1,10 @@
+const fs = require('fs');
+const T = JSON.parse(fs.readFileSync('E:/安卓工程/历练点怪物表.json', 'utf8'));
+console.log('顶层键', Object.keys(T).join(','));
+console.log('meta.统计', JSON.stringify(T.meta && T.meta.统计));
+const pts = T.历练点 || [];
+console.log('历练点', pts.length);
+for (const p of pts) console.log(' -', p.名称, '| 大区:', p.大区, '| 档:', p.推荐档位, '| 类型:', p.类型, '| 普通怪', (p.普通怪 || []).length, '| 首领:', p.首领 ? p.首领.名称 : '无');
+const mp = T.地点映射 || [];
+console.log('地点映射', mp.length);
+for (const m of mp) console.log('  *', m.怪表点位, '←', m.地图地点, '| 已挂载:', m.已挂载, '|', m.依据 || '');

@@ -1,0 +1,12 @@
+const fs = require('fs');
+const g = JSON.parse(fs.readFileSync('E:/安卓工程/野怪分级.json', 'utf8').replace(/^\uFEFF/, ''));
+console.log('顶层键', Object.keys(g).join(','));
+const pts = g.点位 || {};
+const names = Object.keys(pts);
+console.log('点位数', names.length);
+console.log(JSON.stringify(pts[names[0]], null, 1).slice(0, 500));
+const mobs = g.怪物 || {};
+console.log('怪物数', Object.keys(mobs).length);
+const bossNames = names.map(p => pts[p].首领).filter(Boolean);
+console.log('首领数', bossNames.length);
+console.log('首领样本', JSON.stringify(Object.entries(mobs).filter(([k]) => bossNames.includes(k)).slice(0, 3), null, 1).slice(0, 500));

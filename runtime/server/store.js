@@ -35,6 +35,23 @@ const DDL = `
 `;
 const TABLES = ['accounts', 'players', 'world', 'once', 'audit', 'trades', 'nicks'];
 
+// ===== v0.4.5：存档版本号 + 迁移队列 =====
+// 老档（saveVer 缺省按 0）每次读取按序跑迁移；迁移必须幂等、只补字段，不删数据。
+// 以后新增字段：在 MIGRATIONS 加一条 { v: n, up(p){...} }，不要满代码撒 `|| {}`。
+const SAVE_VER = 1;
+const MIGRATIONS = [
+  { v: 1, up(p) { p.guCare = p.guCare || {}; } }
+];
+function migrate(snap) {
+  if (!snap || typeof snap !== 'object') return snap;
+  let v = Number(snap.saveVer || 0);
+  for (const m of MIGRATIONS) {
+    if (v < m.v) { try { m.up(snap); } catch (e) { console.error('[store] 迁移 v' + m.v + ' 失败：' + e.message); } v = m.v; }
+  }
+  snap.saveVer = v;
+  return snap;
+}
+
 function open(file) {
   const dir = path.dirname(file);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -148,16 +165,23 @@ function open(file) {
     // ---- 玩家快照 ----
     player(id) {
       const r = db.prepare('SELECT snapshot FROM players WHERE account_id=?').get(id);
-      return r ? JSON.parse(r.snapshot) : null;
+      if (!r) return null;
+      const before = JSON.parse(r.snapshot);
+      const oldVer = Number(before.saveVer || 0);
+      const snap = migrate(before);
+      if (Number(snap.saveVer) !== oldVer)
+        this.savePlayer(id, snap);   // 读档即升级，老库一次性回写
+      return snap;
     },
     savePlayer(id, snap) {
+      snap.saveVer = SAVE_VER;
       db.prepare(`INSERT INTO players(account_id,snapshot,updated_at) VALUES(?,?,?)
         ON CONFLICT(account_id) DO UPDATE SET snapshot=excluded.snapshot,updated_at=excluded.updated_at`)
         .run(id, JSON.stringify(snap), now());
     },
     allPlayers() {
       return db.prepare('SELECT account_id,snapshot FROM players').all()
-        .map(r => ({ account_id: r.account_id, snap: JSON.parse(r.snapshot) }));
+        .map(r => ({ account_id: r.account_id, snap: migrate(JSON.parse(r.snapshot)) }));
     },
     // ---- world ----
     worldGet(k, def) {

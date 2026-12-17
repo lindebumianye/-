@@ -1,0 +1,14 @@
+const fs = require('fs');
+const p = 'E:/安卓工程/server/index.js';
+let s = fs.readFileSync(p, 'utf8');
+const a1 = "tileOf(p) === '客栈'";
+const n1 = s.split(a1).length - 1;
+s = s.split(a1).join("isB(p, 'inn')");
+const a2 = "tileOf(p) === '悬赏榜', '不在悬赏榜'";
+const n2 = s.split(a2).length - 1;
+s = s.split(a2).join("isB(p, 'bounty'), '不在悬赏榜'");
+fs.writeFileSync(p, s);
+console.log('客栈替换 ' + n1 + ' 处，悬赏替换 ' + n2 + ' 处');
+const left = s.split('tileOf(p) ===').length - 1;
+console.log('剩余精确判定 ' + left + ' 处');
+s.split(/\r?\n/).forEach((l, i) => { if (/tileOf\(p\) ===|tileOf\(p\) !==/.test(l)) console.log('  ' + (i + 1) + ': ' + l.trim().slice(0, 140)); });

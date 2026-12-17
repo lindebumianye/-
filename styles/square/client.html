@@ -7540,7 +7540,7 @@ function add(n){
   var own=ownCount(n),cur=Number(JD.items[n]||0);
   if(cur>=own){toast('持有数量不足',true);return;}
   var total=0;for(var k in JD.items)total+=Number(JD.items[k]||0);
-  if(total>=8){toast('玉盘一次最多投 8 份',true);return;}
+  if(total>=10){toast('玉盘一次最多投 10 份',true);return;}
   JD.items[n]=cur+1;render();
 }
 function del(n){
@@ -7565,8 +7565,8 @@ function discHTML(pv){
     state=d.路径||'';sub='目标蛊 · 双通道判定';
   }
   var h='<div class="jd-disc"><div class="jd-rings">';
-  for(var i=0;i<8;i++){
-    var a=(-90+i*45)*Math.PI/180,x=50+41*Math.cos(a),y=50+41*Math.sin(a);
+  for(var i=0;i<10;i++){
+    var a=(-90+i*36)*Math.PI/180,x=50+41*Math.cos(a),y=50+41*Math.sin(a);
     var it=its[i];
     h+='<div class="jd-slot'+(it?'':' empty')+'" style="left:'+x.toFixed(1)+'%;top:'+y.toFixed(1)+'%"'+
        (it?' data-jddel="'+esc(it.名称)+'" title="点击 −1 '+esc(it.名称)+'（整项移除用下方清单）"':'')+'>'+

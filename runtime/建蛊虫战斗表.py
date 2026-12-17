@@ -275,6 +275,8 @@ TRAIT_RULES = [
      lambda m: {'type':'on_attack_status','layers':cnnum(m[1]),'name':m[2]}),
     ('on_attack_status', r'自身攻击附带\s*(' + CNRE + r')\s*层(' + ST + r')',
      lambda m: {'type':'on_attack_status','layers':cnnum(m[1]),'name':m[2]}),
+    ('on_hit_status', r'受击时\s*(\d+)%\s*概率反弹\s*(' + CNRE + r')\s*层(' + ST + r')',
+     lambda m: {'type':'on_hit_status','chance':int(m[1])/100,'layers':cnnum(m[2]),'name':m[3]}),
     ('on_hit_status', r'自身受击时(?:给攻击者|反弹)\s*(' + CNRE + r')\s*层(' + ST + r')',
      lambda m: {'type':'on_hit_status','layers':cnnum(m[1]),'name':m[2]}),
     ('on_hit_status', r'受击结算时反弹\s*(' + CNRE + r')\s*层(' + ST + r')',
@@ -289,6 +291,8 @@ TRAIT_RULES = [
     ('immune', r'免疫(' + ST + r')', lambda m: {'type':'immune','name':m[1]}),
     ('immune', r'(' + ST + r')免疫', lambda m: {'type':'immune','name':m[1]}),
     ('hit_down', r'命中\s*-\s*(\d+)%', lambda m: {'type':'hit_down','value':int(m[1])/100}),
+    ('evade_on_first_hit', r'首次受击后闪避\s*\+\s*(\d+)%',
+     lambda m: {'type':'evade_on_first_hit','value':int(m[1])/100}),
     ('evade', r'闪避\s*\+\s*(\d+)%', lambda m: {'type':'evade','value':int(m[1])/100}),
     ('damage_reduce', r'减伤\s*(\d+)%', lambda m: {'type':'damage_reduce','value':int(m[1])/100}),
     ('pierce', r'(?:攻击)?无视(?:目标)?\s*(\d+)%\s*减伤',
@@ -329,6 +333,30 @@ TRAIT_RULES = [
      lambda m: {'type':'multi','min':int(m[1]),'max':int(m[2]),'ratio':int(m[3])/100}),
     ('heal_every', r'每\s*(\d+)\s*回合恢复\s*([\d,]+)\s*点',
      lambda m: {'type':'heal_every','every':int(m[1]),'value':num(m[2])}),
+    # —— v0.4.19：新怪补点带来的 4 类机制（点数减伤 / 蓄力全体 / 护盾破裂 / 状态层数增伤）——
+    ('flat_reduce', r'受击减伤\s*(\d+)', lambda m: {'type':'flat_reduce','value':int(m[1])}),
+    ('school_reduce', r'([金木水火土雷毒风光暗冰])(?:行|系)伤害(?:额外)?\s*-\s*(\d+)%',
+     lambda m: {'type':'school_reduce','school':m[1],'value':int(m[2])/100}),
+    ('school_reduce', r'([\u4e00-\u9fa5]{2})类伤害\s*-\s*(\d+)%',
+     lambda m: {'type':'school_reduce','school':m[1],'value':int(m[2])/100}),
+    ('charge_aoe', r'蓄力一回合，下回合对全体造成\s*([\d.]+)\s*倍攻击伤害',
+     lambda m: {'type':'charge_aoe','mul':float(m[1])}),
+    ('charge_guard', r'蓄力期间减伤\s*\+\s*(\d+)%', lambda m: {'type':'charge_guard','value':int(m[1])/100}),
+    ('shield_atk_bonus', r'护盾存在时攻击\s*\+\s*(\d+)?%?',
+     lambda m: {'type':'shield_atk_bonus','value':int(m[1] or 10)/100}),
+    ('shield_burst', r'护盾破裂时对敌方全体造成\s*(\d+)%\s*攻击伤害',
+     lambda m: {'type':'shield_burst','ratio':int(m[1])/100}),
+    ('status_amp', r'(' + ST + r'|冰寒)层数\s*≥\s*(\d+)\s*时受到([金木水火土雷毒风光暗冰])行伤害\s*\+\s*(\d+)%',
+     lambda m: {'type':'status_amp','name':m[1],'layers':int(m[2]),'school':m[3],'value':int(m[4])/100}),
+    ('opening_bonus', r'先手时额外造成\s*(\d+)%\s*伤害', lambda m: {'type':'opening_bonus','value':int(m[1])/100}),
+    ('on_hit_speed_down', r'受击时\s*(\d+)%\s*概率使攻击者速度\s*-\s*(\d+)',
+     lambda m: {'type':'on_hit_speed_down','chance':int(m[1])/100,'value':int(m[2])}),
+    ('periodic_status', r'每\s*(\d+)\s*回合对敌方全体附加\s*(' + CNRE + r')\s*层(' + ST + r')',
+     lambda m: {'type':'periodic_status','every':int(m[1]),'layers':cnnum(m[2]),'name':m[3]}),
+    ('on_attack_status', r'附加\s*(' + CNRE + r')\s*层(' + ST + r'|冰寒)',
+     lambda m: {'type':'on_attack_status','layers':cnnum(m[1]),'name':m[2]}),
+    ('on_attack_status', r'附带\s*(' + CNRE + r')\s*层(' + ST + r'|冰寒)',
+     lambda m: {'type':'on_attack_status','layers':cnnum(m[1]),'name':m[2]}),
 ]
 
 def compile_traits(text):
@@ -411,6 +439,79 @@ def gu_battle_js(gu_compact, mob_compact, meta):
 
 # ---------------------------------------------------------------------------
 # ⑤ main
+# ---------------------------------------------------------------------------
+def build_mob():
+    """怪物段：历练点怪物表.json 的 特点 / 首领特性 / 附带 → 怪物战斗表现.json
+    v0.4.19：抽成独立函数，支持 `--mob-only` 单独重编译（不依赖 SRC 手册）"""
+    mobdoc = json.loads(MOB.read_text(encoding='utf-8'))
+    mob, traits_n = {}, 0
+    for pt in mobdoc['历练点']:
+        for x in pt['普通怪']:
+            c = compile_traits(x.get('特点', ''))
+            mob[x['名称']] = {'名称': x['名称'], '点位': pt['名称'], '类型': '普通怪',
+                'HP': x['HP'], '攻': x['攻'], '减伤': x['减伤'], '速': x['速'],
+                'traits': c['traits'], '原文': c['原文'], '未解析片段': c['未解析片段']}
+            traits_n += len(c['traits'])
+        b = pt.get('首领')
+        if b:
+            c1 = compile_traits(b.get('首领特性', ''))
+            c2 = compile_traits(b.get('附带', ''))
+            traits = c1['traits'] + c2['traits']
+            mob[b['名称']] = {'名称': b['名称'], '点位': pt['名称'], '类型': '首领',
+                '首领特性名': b.get('首领特性名'), 'HP': b['HP'], '攻': b['攻'],
+                '减伤': b['减伤'], '速': b['速'],
+                'traits': traits,
+                '原文': b.get('首领特性', '') + ' ／ ' + b.get('附带', ''),
+                '未解析片段': (c1['未解析片段'] + c2['未解析片段'])[:6]}
+            traits_n += len(traits)
+    (ROOT / '怪物战斗表现.json').write_text(
+        json.dumps({'meta': {
+            '标题': '青茅山 · 野怪战斗表现表',
+            '来源': '历练点怪物表.json 的 特点 / 首领特性 / 附带',
+            '历练点': len(mobdoc['历练点']), '怪物': len(mob),
+            '编译traits': traits_n,
+            'trait类型': dict(collections.Counter(t['type'] for m in mob.values() for t in m['traits'])),
+            '结算位置': 'engine.enemyTurn（服务端 advanceFights / 单机 fightTick 同源调用）',
+        }, '怪物': mob}, ensure_ascii=False, indent=2), encoding='utf-8')
+    return mob, traits_n
+
+
+def embed_engine(gu, mob, traits_n, stats):
+    """把 gu/mob 精简后幂等内嵌进 engine.js 的 GU_BATTLE 块"""
+    compact = {}
+    for n, g in gu.items():
+        compact[n] = {k: g[k] for k in ('转数', '流派', '真元', '冷却', '持续', '消耗自身',
+                                        '词条', '带月相词条', 'effects', '收录册', '未解析片段') if k in g}
+        compact[n]['机制陈述'] = (g.get('机制陈述') or '')[:160]
+    mobcompact = {n: {'名称': m['名称'], '类型': m['类型'], 'traits': m['traits']}
+                  for n, m in mob.items()}
+    meta = {'条目': len(compact), '蛊虫战斗表': '蛊虫战斗表.json', '怪物战斗表现': '怪物战斗表现.json',
+            '收录': '四至五转蛊虫表.json', '版本': '2e',
+            '统计': stats, '怪物': len(mob), 'traits': traits_n}
+    p = ROOT / 'engine.js'; eng = p.read_text(encoding='utf-8')
+    block = gu_battle_js(compact, mobcompact, meta)
+    pat = re.compile(r'  /\* === GU_BATTLE_BEGIN ===.*?/\* === GU_BATTLE_END === \*/', re.S)
+    if pat.search(eng):
+        eng = pat.sub(lambda m: block, eng, count=1)
+    else:
+        anchor = '  // ---------------- 开窍 / 元海 ----------------'
+        if anchor not in eng: raise SystemExit('engine.js 缺 GU_BATTLE 插入锚点')
+        eng = eng.replace(anchor, block + '\n\n' + anchor, 1)
+    p.write_text(eng, encoding='utf-8')
+
+
+def mob_only():
+    """只重编译怪物段：读现成蛊虫战斗表.json 还原 gu 块，其余不动"""
+    mob, traits_n = build_mob()
+    doc = json.loads((ROOT / '蛊虫战斗表.json').read_text(encoding='utf-8'))
+    gu = doc['蛊虫']; stats = (doc.get('meta') or {}).get('统计')
+    embed_engine(gu, mob, traits_n, stats)
+    print('仅重编译怪物段：怪物 %d 只，traits %d 条' % (len(mob), traits_n))
+    print('trait 类型', json.dumps(dict(collections.Counter(
+        t['type'] for m in mob.values() for t in m['traits'])), ensure_ascii=False))
+    print('engine.js 已幂等内嵌 GU_BATTLE（蛊虫块原样保留 %d 条）' % len(gu))
+
+
 # ---------------------------------------------------------------------------
 def main():
     man = parse_manual()
@@ -536,61 +637,14 @@ def main():
         }, '蛊虫': gu}, ensure_ascii=False, indent=2), encoding='utf-8')
 
     # 怪物战斗表现
-    mobdoc = json.loads(MOB.read_text(encoding='utf-8'))
-    mob, traits_n = {}, 0
-    for pt in mobdoc['历练点']:
-        for x in pt['普通怪']:
-            c = compile_traits(x.get('特点',''))
-            mob[x['名称']] = {'名称':x['名称'],'点位':pt['名称'],'类型':'普通怪',
-                'HP':x['HP'],'攻':x['攻'],'减伤':x['减伤'],'速':x['速'],
-                'traits':c['traits'],'原文':c['原文'],'未解析片段':c['未解析片段']}
-            traits_n += len(c['traits'])
-        b = pt.get('首领')
-        if b:
-            c1 = compile_traits(b.get('首领特性',''))
-            c2 = compile_traits(b.get('附带',''))
-            traits = c1['traits'] + c2['traits']
-            mob[b['名称']] = {'名称':b['名称'],'点位':pt['名称'],'类型':'首领',
-                '首领特性名':b.get('首领特性名'),'HP':b['HP'],'攻':b['攻'],
-                '减伤':b['减伤'],'速':b['速'],
-                'traits':traits,
-                '原文': b.get('首领特性','')+' ／ '+b.get('附带',''),
-                '未解析片段':(c1['未解析片段']+c2['未解析片段'])[:6]}
-            traits_n += len(traits)
-    (ROOT/'怪物战斗表现.json').write_text(
-        json.dumps({'meta': {
-            '标题':'青茅山 · 野怪战斗表现表',
-            '来源':'历练点怪物表.json 的 特点 / 首领特性 / 附带',
-            '历练点':len(mobdoc['历练点']),'怪物':len(mob),
-            '编译traits':traits_n,
-            'trait类型':dict(collections.Counter(t['type'] for m in mob.values() for t in m['traits'])),
-            '结算位置':'engine.enemyTurn（服务端 advanceFights / 单机 fightTick 同源调用）',
-        }, '怪物': mob}, ensure_ascii=False, indent=2), encoding='utf-8')
+    mob, traits_n = build_mob()
 
     # 原始手册留档
     (ROOT/'docs'/'资料').mkdir(parents=True, exist_ok=True)
     shutil.copyfile(SRC, ROOT/'docs'/'资料'/SRC.name)
 
     # 内嵌进 engine.js（精简：去掉长原文，控制体积）
-    compact = {}
-    for n, g in gu.items():
-        compact[n] = {k: g[k] for k in ('转数','流派','真元','冷却','持续','消耗自身',
-                                        '词条','带月相词条','effects','收录册','未解析片段') if k in g}
-        compact[n]['机制陈述'] = (g['机制陈述'] or '')[:160]
-    mobcompact = {n: {'名称':m['名称'],'类型':m['类型'],'traits':m['traits']}
-                  for n, m in mob.items()}
-    meta = {'条目':len(gu),'蛊虫战斗表':'蛊虫战斗表.json','怪物战斗表现':'怪物战斗表现.json',
-            '收录':'四至五转蛊虫表.json','版本':'2e',
-            '统计':compile_stats, '怪物':len(mob), 'traits':traits_n}
-    p = ROOT/'engine.js'; eng = p.read_text(encoding='utf-8')
-    block = gu_battle_js(compact, mobcompact, meta)
-    pat = re.compile(r'  /\* === GU_BATTLE_BEGIN ===.*?/\* === GU_BATTLE_END === \*/', re.S)
-    if pat.search(eng): eng = pat.sub(lambda m: block, eng, count=1)
-    else:
-        anchor = '  // ---------------- 开窍 / 元海 ----------------'
-        if anchor not in eng: raise SystemExit('engine.js 缺 GU_BATTLE 插入锚点')
-        eng = eng.replace(anchor, block + '\n\n' + anchor, 1)
-    p.write_text(eng, encoding='utf-8')
+    embed_engine(gu, mob, traits_n, compile_stats)
 
     print('收录 4~5 转：%d 条（四转 %d / 五转 %d）' %
           (len(man), sum(1 for x in man if x['转数']==4), sum(1 for x in man if x['转数']==5)))
@@ -606,7 +660,11 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    import sys as _sys
+    if '--mob-only' in _sys.argv:
+        mob_only()
+    else:
+        main()
 
     # ---------------- 阶段2t：合炼 / 材料 / 图鉴 最终口径，跑完自动叠加，避免回退 ----------------
     try:

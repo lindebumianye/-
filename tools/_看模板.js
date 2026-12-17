@@ -1,0 +1,11 @@
+const fs = require('fs');
+const codex = JSON.parse(fs.readFileSync('E:/安卓工程/修订图鉴数据.json', 'utf8').replace(/^\uFEFF/, ''));
+const c = codex['蛊虫'].find(x => x['名称'] === '熊豪蛊');
+console.log('=== 熊豪蛊 完整图鉴条目 ===');
+console.log(JSON.stringify(c, null, 1));
+const rec = JSON.parse(fs.readFileSync('E:/安卓工程/修订蛊虫收录表.json', 'utf8').replace(/^\uFEFF/, ''));
+const arr = Array.isArray(rec) ? rec : (rec['蛊虫'] || []);
+const r = arr.find ? arr.find(x => x && x['名称'] === '熊豪蛊') : null;
+console.log('\n=== 收录表 熊豪蛊 ===');
+console.log(JSON.stringify(r, null, 1));
+console.log('\n收录表顶层键: ' + Object.keys(rec).slice(0, 8).join(',') + '  |  条目数 ' + (Array.isArray(rec) ? rec.length : (rec['蛊虫'] || []).length));

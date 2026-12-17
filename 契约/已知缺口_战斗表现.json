@@ -1,0 +1,6 @@
+{
+  "版本": "v0.4.19",
+  "说明": "野怪战斗表现（traits）已知缺口登记表。tools/查战斗表现.js 会把这里的名字当作「已知道、下一轮落地」；新增缺口不在本表内会直接判 FAIL。条目一旦补上 traits，必须从本表删掉（脚本会报「白名单已落地但未删」）。",
+  "根因": "v0.4.19 已清零：engine 新增 flat_reduce / school_reduce / charge_aoe / charge_guard / shield_atk_bonus / shield_burst / status_amp / opening_bonus / evade_on_first_hit / on_hit_speed_down 十类结算，建蛊虫战斗表.py 的 TRAIT_RULES 同步扩词，怪物段已重编译（74 只 / 119 条 traits），原 17 只缺口全部落地。",
+  "待落地": []
+}

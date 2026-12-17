@@ -1,0 +1,11 @@
+const fs = require('fs');
+const s = fs.readFileSync('E:/安卓工程/engine.js', 'utf8');
+const i = s.indexOf('function powerBonusOf');
+console.log('=== powerBonusOf ===');
+console.log(s.slice(i, i + 1100));
+const sv = fs.readFileSync('E:/安卓工程/server/index.js', 'utf8');
+console.log('\n=== server 里 LEGACY_GU / 熊力蛊 出现次数 ===');
+console.log('LEGACY_GU: ' + (sv.split('LEGACY_GU').length - 1));
+console.log('熊力蛊: ' + (sv.split('熊力蛊').length - 1));
+let idx = -1;
+while ((idx = sv.indexOf('熊力蛊', idx + 1)) > 0) console.log('  @' + idx + ' ' + sv.slice(Math.max(0, idx - 100), idx + 100).replace(/\n/g, ' '));

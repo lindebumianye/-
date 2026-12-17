@@ -8,7 +8,7 @@ html[data-qm-tile-art] .qm-art-board .tile[data-qm-tile],
 html[data-qm-tile-art] .qm-art-board .tile{
   background-image:url("qm_tiles_pixel.png")!important;
   background-repeat:no-repeat!important;
-  background-size:11840px 64px!important;
+  background-size:12032px 64px!important;
   background-position:calc(var(--qm-sp,0) * -64px) 0!important;
   image-rendering:crisp-edges!important;
   image-rendering:pixelated!important;
@@ -231,3 +231,17 @@ html[data-qm-tile-art-style="pixel_a"] #mapGrid .tile[data-qm-art="city"],
 html[data-qm-tile-art-style="pixel_a"][data-qm-square] #mapGrid .tile[data-qm-art="city"],
 html[data-qm-tile-art-style="pixel_a"] .qm-art-board .tile[data-qm-art="city"]{border-color:#39474f!important;}
 /* ===== QM_CITY_PIXEL_END ===== */
+
+/* ===== QM_BRIDGE_PIXEL_BEGIN ===== */
+/* 第 10 批：桥/渡口边框色（位图由通用 --qm-sp 规则铺 185..187）。 */
+html[data-qm-tile-art-style="pixel_a"] #mapGrid .tile[data-qm-art="bridge"],
+html[data-qm-tile-art-style="pixel_a"][data-qm-square] #mapGrid .tile[data-qm-art="bridge"],
+html[data-qm-tile-art-style="pixel_a"] .qm-art-board .tile[data-qm-art="bridge"]{
+  border-color:#5c3a1c!important;
+}
+html[data-qm-tile-art-style="pixel_a"] #mapGrid .tile[data-qm-art="dock"],
+html[data-qm-tile-art-style="pixel_a"][data-qm-square] #mapGrid .tile[data-qm-art="dock"],
+html[data-qm-tile-art-style="pixel_a"] .qm-art-board .tile[data-qm-art="dock"]{
+  border-color:#1c4a68!important;
+}
+/* ===== QM_BRIDGE_PIXEL_END ===== */

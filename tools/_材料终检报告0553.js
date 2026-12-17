@@ -1,0 +1,67 @@
+// 材料终检报告（v0.5.53 口径）
+const fs = require('fs');
+const W = 'E:/安卓工程/';
+const RT = JSON.parse(fs.readFileSync(W + 'server/自创蛊_运行时.json', 'utf8'));
+const MATS = Object.keys(RT['材料']);
+const MT = JSON.parse(fs.readFileSync(W + '历练点怪物表.json', 'utf8'));
+const TBL = JSON.parse(fs.readFileSync(W + '材料总表.json', 'utf8'))['材料'];
+const H = JSON.parse(fs.readFileSync(W + '材料获取方式.json', 'utf8'))['获取方式'];
+const GUD = JSON.parse(fs.readFileSync(W + '材料图鉴.json', 'utf8'))['材料'];
+
+const use = {};
+for (const id of Object.keys(RT['配方'])) for (const m of (RT['配方'][id]['输入材料'] || [])) (use[m] = use[m] || []).push(id);
+const drop = {};
+for (const p of MT['历练点']) {
+  for (const g of (p['普通怪'] || [])) for (const d of (g['掉落'] || [])) (drop[d] = drop[d] || []).push(p['名称'] + '·' + g['名称']);
+  if (p['首领']) for (const d of (p['首领']['掉落'] || [])) (drop[d] = drop[d] || []).push(p['名称'] + '·' + p['首领']['名称']);
+}
+const rows = MATS.map(n => {
+  const m = RT['材料'][n], t = TBL[n] || {};
+  const shop = !!(t['商铺'] && t['商铺']['常驻']);
+  const src = [shop ? '商铺' : '', drop[n] ? '掉落' : '', /采集|挖掘|拾取|垂钓/.test(H[n] || '') ? '采集' : ''].filter(Boolean);
+  return { n, T: m['T'] || 0, 流派: m['主元素'] || '', src, use: use[n] || null, 兽王眼: m['兽王眼'] === true };
+});
+const dead = rows.filter(r => !r.src.length && !r.use && !r.兽王眼);
+const useNoSrc = rows.filter(r => r.use && !r.src.length);
+const used = rows.filter(r => r.use);
+const filler = rows.filter(r => !r.use);
+const byT = {};
+rows.forEach(r => byT[r.T] = (byT[r.T] || 0) + 1);
+const badDoc = MATS.filter(n => !H[n] || /未知/.test(H[n]));
+const miss = [];
+for (const id of Object.keys(RT['配方'])) for (const m of (RT['配方'][id]['输入材料'] || [])) if (!RT['材料'][m]) miss.push(id + ':' + m);
+const L = [];
+L.push('# 材料终检报告（v0.5.55）');
+L.push('');
+L.push('结论：**' + MATS.length + ' 味材料，没有无用材料**——无死料、无「有用途但拿不到」、无六转以上残留、无配方引用缺名，获取方式 ' + MATS.length + '/' + MATS.length + ' 写清。');
+L.push('');
+L.push('| 检查项 | 结果 |');
+L.push('|---|---|');
+L.push('| 材料总数 | ' + MATS.length + ' |');
+L.push('| 死料（无来源、无配方用途、也不是兽王眼） | ' + dead.length + ' |');
+L.push('| 有用途但无来源 | ' + useNoSrc.length + ' |');
+L.push('| 被固定配方直接吃掉 | ' + used.length + ' 味（' + new Set(Object.values(use).flat()).size + ' 条配方） |');
+L.push('| 未被固定配方使用（作自由炼制填料／商铺货） | ' + filler.length + ' 味 |');
+L.push('| 六转及以上残留 | ' + rows.filter(r => r.T >= 6).length + ' |');
+L.push('| 获取文案缺失或写「未知」 | ' + badDoc.length + ' |');
+L.push('| 配方引用但材料表缺名 | ' + miss.length + ' |');
+L.push('');
+L.push('## 转数分布');
+L.push('');
+L.push('| 转数 | 条数 |');
+L.push('|---|---|');
+Object.keys(byT).sort((a, b) => a - b).forEach(t => L.push('| ' + t + ' 转 | ' + byT[t] + ' |'));
+L.push('');
+L.push('## v0.5.55 的增量');
+L.push('');
+L.push('1. **新增 32 处野外点位的掉落料**：黄龙江水系、赤龙江流域、南疆名山／禁地各按 1~5 转落料，全部只用已有材料，不新增杂名。');
+L.push('2. **新增 38 种兽王眼**（32 处新点首领 + 江滩 6 种水族首领），全部挂到对应首领掉落，转数 = 首领所在档，流派跟首领走。');
+L.push('3. **获取方式 ' + MATS.length + '/' + MATS.length + ' 写清**：新增条目全部带「掉落：点位·怪（首领 · 35%）；购买：无（首领专属，不上架）」。');
+L.push('');
+L.push('## 说明');
+L.push('');
+L.push('- `材料图鉴.json` 只有 ' + Object.keys(GUD).length + ' 条，是原著条目制的选录（古籍里有的才录），不是全量清单；玩家在炼蛊、商铺、背包里看到的来源文案由 materials 的 `获取文案` 与引擎 `MAT_SOURCES` 提供，本轮已全量补齐。');
+L.push('- 未被固定配方使用的 ' + filler.length + ' 味并非废料：自由炼制按元素／转数／六维吃料，它们承担「同转同流派有得选」的职责；若只剩配方点名的那 144 味，自由炼制会立刻退化回「照方抓药」。');
+L.push('- 六转以上仍未做（按既定口径），因此本表最大转数为 ' + Math.max(...rows.map(r => r.T)) + '。');
+fs.writeFileSync(W + '材料核查报告.md', L.join('\n') + '\n', 'utf8');
+console.log(L.join('\n'));

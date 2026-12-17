@@ -1,0 +1,16 @@
+const fs = require('fs');
+const en = fs.readFileSync('E:/安卓工程/engine.js', 'utf8');
+const sv = fs.readFileSync('E:/安卓工程/server/index.js', 'utf8');
+console.log('engine 含 \\r\\n: ' + en.includes('\r\n') + ' | server 含 \\r\\n: ' + sv.includes('\r\n'));
+console.log('\n=== engine 里 refineRecipeById 导出写法 ===');
+let i = en.indexOf('refineRecipeById:');
+console.log(JSON.stringify(en.slice(i - 120, i + 90)));
+console.log('\n=== server world_chat 原文 ===');
+i = sv.indexOf("case 'world_chat'");
+console.log(JSON.stringify(sv.slice(i, i + 330)));
+console.log('\n=== server gu_craft 开头 ===');
+i = sv.indexOf("case 'gu_craft'");
+console.log(JSON.stringify(sv.slice(i, i + 320)));
+console.log('\n=== server ensureCraftInjected 附近 ===');
+i = sv.indexOf('ensureCraftInjected();');
+console.log(JSON.stringify(sv.slice(i - 60, i + 200)));

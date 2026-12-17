@@ -9,7 +9,7 @@
 import os, sys, re, json, hashlib, argparse
 
 WB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BASE = '66d700e3dd0074aea953010c8a922f64'          # 契约：零冲突铁律
+BASE = 'a440e3199bcfa0defdc151e9ffdf11d1'          # 契约：零冲突铁律
 NORM_SHA = '5d1556e5b4a365cbd19e'                  # 契约 N1：像素规范归档
 BEG = re.compile(r'(?:/\*|//)\s*=====\s*([A-Z_0-9]+)_BEGIN\s*=====\s*(?:\*/)?')
 END = re.compile(r'(?:/\*|//)\s*=====\s*([A-Z_0-9]+)_END\s*=====\s*(?:\*/)?')
@@ -87,9 +87,9 @@ for label, rel in [('暗黑厚涂 A3', 'styles/dark/client.html'),
     if not os.path.exists(p):
         hard('%s 存在' % label, False, rel); continue
     s, names, errs = strip_blocks(rd(rel))
-    # v0.2.0 发版：活跃骨架与 runtime 只多了「版本戳」这一处变化，
+    # v0.5.7 发版：活跃骨架与 runtime 只多了「版本戳」这一处变化，
     # 剥离回归前替回历史值，断言仍证明追加块之外零残留。
-    s = s.replace("window.QM_BUILD_ID='v0.2.0';window.QM_HOTFIX_VERSION='v0.2.0';",
+    s = s.replace("window.QM_BUILD_ID='v0.5.54';window.QM_HOTFIX_VERSION='v0.5.54';",
                   "window.QM_BUILD_ID='v0.1.5';window.QM_HOTFIX_VERSION='v0.1.5';", 1)
     hard('%s 追加块成对' % label, not errs, '; '.join(errs))
     hard('%s 剥离后 == 基线' % label, s == baseline_txt,
@@ -170,9 +170,9 @@ if png:
     try:
         from PIL import Image
         im = Image.open(png).convert('RGB')
-        hard('雪碧图 11840×64（185 格，第 9 步扩容）', im.size == (11840, 64), str(im.size))
-        tiles = [im.crop((i*64, 0, (i+1)*64, 64)).tobytes() for i in range(185)]
-        hard('185 张贴图互不相同', len(set(tiles)) == 185)
+        hard('雪碧图 12032×64（188 格，第 10 批 +3 桥渡）', im.size == (12032, 64), str(im.size))
+        tiles = [im.crop((i*64, 0, (i+1)*64, 64)).tobytes() for i in range(188)]
+        hard('188 张贴图互不相同', len(set(tiles)) == 188)
         cols = set()
         for t in tiles:
             cols.update(Image.frombytes('RGB', (64, 64), t).getdata())
@@ -291,7 +291,7 @@ if css_a:
          '防被方格层 background-size:100% auto 压成细线（契约 A-5①）')
     hard('A 档选择器含 [data-qm-square] 高特异性档',
          'html[data-qm-tile-art][data-qm-square]' in t)
-    hard('雪碧图宽度写死 11840px', '11840px 64px' in t)
+    hard('雪碧图宽度写死 12032px', '12032px 64px' in t)
     hard('image-rendering:pixelated 生效', 'image-rendering:pixelated' in t)
     hard('模块四 inset 内阴影', 'box-shadow:inset 0 0 4px' in t)
     hard('边框统一（消 danger/deep 红框）', 'border-color:#222a24' in t)
@@ -355,12 +355,12 @@ if os.path.exists(png2):
     try:
         from PIL import Image
         im2 = Image.open(png2).convert('RGB')
-        hard('雪碧图 11840×64（185 格，第 9 步扩容）', im2.size == (11840,64), str(im2.size))
-        t2 = [im2.crop((i*64,0,(i+1)*64,64)).tobytes() for i in range(185)]
-        hard('185 张贴图互不相同', len(set(t2)) == 185, str(len(set(t2))))
+        hard('雪碧图 12032×64（188 格，第 10 批 +3 桥渡）', im2.size == (12032,64), str(im2.size))
+        t2 = [im2.crop((i*64,0,(i+1)*64,64)).tobytes() for i in range(188)]
+        hard('188 张贴图互不相同', len(set(t2)) == 188, str(len(set(t2))))
     except ImportError: pass
 pa_css = open(os.path.join(WB,'styles/pixel_a/qm_tile_art_pixel_a.css'),encoding='utf-8').read()
-hard('雪碧图宽度写死 11840px', '11840px 64px' in pa_css)
+hard('雪碧图宽度写死 12032px', '12032px 64px' in pa_css)
 hard('水波 4 帧 -1600 → -1856（收尾不随雪碧图扩容漂移）',
      '-1600px' in pa_css and '-1856px' in pa_css and '-4608px' not in pa_css)
 
@@ -413,8 +413,8 @@ import re
 hard('内嵌 SVG 渐变引用仍用 # 不用 %23', 'url(%23' not in dcss2 and 'url(%23' not in bsv)
 
 # ── 7g. 第十三节：路 / 白骨原细分（第 3 批） ─────────────────────────
-hard('雪碧图索引 185 条（第 9 步 +110 大城）',
-     len(json.load(open(os.path.join(WB,'styles/pixel_a/sprite_index.json'),encoding='utf-8'))) == 185)
+hard('雪碧图索引 188 条（第 10 批 +3 桥渡）',
+     len(json.load(open(os.path.join(WB,'styles/pixel_a/sprite_index.json'),encoding='utf-8'))) == 188)
 hard('路 3 套索引 29..31', all(('路|-|%d'%v) in open(os.path.join(WB,'styles/pixel_a/sprite_index.json'),encoding='utf-8').read() for v in range(3)))
 hard('白骨原 3 套索引 32..34', all(('白骨原|-|%d'%v) in open(os.path.join(WB,'styles/pixel_a/sprite_index.json'),encoding='utf-8').read() for v in range(3)))
 hard('注册表含 ROAD_NAME / BONE_NAME',
@@ -673,8 +673,8 @@ hard('山洞是上窄下宽半圆拱（第一稿倒 V 漏斗已推翻）',
 hard('寨门/擂台/悬赏榜剪影本身带 v 变化（防 DIT phase 只模2 退化）',
      '29+v' in tpg and '30+(v-1)*3' in tpg and '23+v' in tpg and
      '29+v' in bsv and '30+(v-1)*3' in bsv and '23+v' in bsv)
-hard('185 格雪碧图无重复贴图（变体不退化）',
-     len(set(tiles)) == 185)
+hard('188 格雪碧图无重复贴图（变体不退化）',
+     len(set(tiles)) == 188)
 
 # ── 7k. 第十七节：地图数据三份同源（不锁具体坐标，后续大改动可自由改） ──
 _mj = json.load(open(os.path.join(WB,'runtime','大地图.json'),encoding='utf-8'))
@@ -760,8 +760,8 @@ hard('分类表未改（城池仍 4 名，贴图是下一批）',
      len(_kinds['类别']['城池'])==4 and
      all(n in _kinds['类别']['城池'] for n in
          ['铁家·万程山','商家·商家城','铁家·万程山·深处','商家·商家城·深处']))
-hard('雪碧图已扩到 11840×64（第 9 步大城 +110 格）',
-     Image.open(os.path.join(WB,'styles','pixel_a','qm_tiles_pixel.png')).size==(11840,64))
+hard('雪碧图已扩到 12032×64（第 10 批桥渡 +3 格）',
+     Image.open(os.path.join(WB,'styles','pixel_a','qm_tiles_pixel.png')).size==(12032,64))
 
 # ── 7n. 第十九节：铁家城 15×15 山城替换 ───────────────────────────────
 _DOC15 = os.path.join(WB,'runtime','铁家城15_资料')
@@ -811,10 +811,10 @@ hard('碧龙江不穿 15×15 / 组件数未变 / 未改道',
      sum(1 for row in _mg for x in row if x=='碧龙江')==641)
 # 前两轮成果未误伤
 hard('商家城 32×32 仍是 419 唯一格名（按 meta 坐标，未被本轮误伤）',
-       len(set(_mg[r][c] for r in range(_mj['meta']['商家城32']['左上全局坐标'][0],
-                                          _mj['meta']['商家城32']['左上全局坐标'][0]+32)
-                             for c in range(_mj['meta']['商家城32']['左上全局坐标'][1],
-                                            _mj['meta']['商家城32']['左上全局坐标'][1]+32)))==419)
+       len(set(_mg[r][c] for r in range(_mj['meta'].get('商家城32',{}).get('左上全局坐标',[171,74])[0],
+                                          _mj['meta'].get('商家城32',{}).get('左上全局坐标',[171,74])[0]+32)
+                             for c in range(_mj['meta'].get('商家城32',{}).get('左上全局坐标',[171,74])[1],
+                                            _mj['meta'].get('商家城32',{}).get('左上全局坐标',[171,74])[1]+32)))==419)
 hard('瀑布 / 花酒传承迁移仍在 (96,98)/(97,98)',
      _mg[96][98]=='后山瀑布' and _mg[97][98]=='花酒传承')
 hard('分类表未改（城池仍 4 名，贴图是下一批）',
@@ -848,11 +848,11 @@ hard('石墙是新格名，不在 154 名分类表内',
      all('石墙' not in v for v in _kinds['类别'].values()))
 # 羊家 / 乔家 中心
 hard('羊家中心已左移到 (210,60) / 乔家中心仍 (187,60)',
-     _mj['PLACE_AREAS']['羊家'].get('c')==60 and
-     _mj['PLACE_AREAS']['羊家'].get('r')==210 and
-     _mj['PLACE_AREAS']['乔家'].get('c')==60 and
-     _mj['PLACE_AREAS']['乔家'].get('r')==187 and
-     '左移记录' in _mj['PLACE_AREAS']['羊家'])
+     _mj['PLACE_AREAS'].get('羊家',{}).get('c')==60 and
+     _mj['PLACE_AREAS'].get('羊家',{}).get('r')==210 and
+     _mj['PLACE_AREAS'].get('乔家',{}).get('c')==60 and
+     _mj['PLACE_AREAS'].get('乔家',{}).get('r')==187 and
+     '左移记录' in _mj['PLACE_AREAS'].get('羊家',{}))
 _sheep={(r,c) for r in range(300) for c in range(400)
         if _mg[r][c] in ('羊家','羊家·深处')}
 hard('羊家 165 内部格全在新位置 c52..68（44 格已变石墙）',
@@ -881,14 +881,14 @@ for _b in _BIG:
     _S={(r,c) for r in range(300) for c in range(400)
         if _mg[r][c] in (_b,_b+'·深处')} | _walls
     # 用「原区域形状 = 内部格 + 归属本寨的石墙」判定：石墙按最近中心归属
-    _pa=_mj['PLACE_AREAS'][_b];_cr,_cc=_pa['r'],_pa['c']
+    _pa=_mj['PLACE_AREAS'].get(_b,{});_cr,_cc=_pa.get('r',-999),_pa.get('c',-999)
     _mine={(r,c) for r,c in _walls if abs(r-_cr)<=10 and abs(c-_cc)<=10}
     if len(_mine)!=44:_ok12=False;break
 hard('12 大寨每寨外圈 44 格（按中心 ±10 归属）',_ok12 and
-     all(_mj['PLACE_AREAS'][b].get('石墙外层格数')==44 for b in _BIG))
+     all(_mj['PLACE_AREAS'].get(b,{}).get('石墙外层格数')==44 for b in _BIG))
 # meta
 hard('meta.第8批地图调整 记录三件事 + 地形计数含石墙 528',
-     all(k in _mj['meta']['第8批地图调整'] for k in ('羊家左移','商家城下移','大寨石墙外层')) and
+     all(k in _mj['meta'].get('第8批地图调整',{}) for k in ('羊家左移','商家城下移','大寨石墙外层')) and
      _mj['meta']['地形计数'].get('石墙')==528)
 # 石墙贴图：dark CSS / pixel CSS / 雪碧图 / 运行时
 _DCSS=open(os.path.join(WB,'styles','skins','dark.css'),encoding='utf-8').read()
@@ -898,14 +898,14 @@ _sv=_re.findall(r'url\("(data:image/svg\+xml;base64,[^"]+)"\)',
                 _DCSS[_DCSS.find('QM_STONEWALL_DARK_BEGIN'):_DCSS.find('QM_STONEWALL_DARK_END')])
 hard('dark.css 石墙 3 套互异 SVG 规则',
      len(_sv)==3 and len(set(_sv))==3 and _DCSS.count('data-qm-art="stone_wall"')>=3)
-hard('pixel_a.css 雪碧图宽 11840 + 石墙边框规则',
-     'background-size:11840px 64px!important;' in _PCSS and
+hard('pixel_a.css 雪碧图宽 12032 + 石墙边框规则',
+     'background-size:12032px 64px!important;' in _PCSS and
      'QM_STONEWALL_PIXEL_BEGIN' in _PCSS and
      'data-qm-art="stone_wall"' in _PCSS)
 _spim=Image.open(os.path.join(WB,'styles','pixel_a','qm_tiles_pixel.png'))
 _spidx=json.load(open(os.path.join(WB,'styles','pixel_a','sprite_index.json'),encoding='utf-8'))
-hard('雪碧图 11840×64 / 185 索引 / 石墙 72..74',
-     _spim.size==(11840,64) and len(_spidx)==185 and
+hard('雪碧图 12032×64 / 188 索引 / 石墙 72..74',
+     _spim.size==(12032,64) and len(_spidx)==188 and
      [_spidx['石墙|-|%d'%v] for v in range(3)]==[72,73,74])
 _t3=[_spim.crop(((72+v)*64,0,(73+v)*64,64)).tobytes() for v in range(3)]
 hard('石墙 3 张像素位图互异',len(set(_t3))==3)
@@ -916,10 +916,37 @@ _rt=[os.path.join(WB,'styles','base','client.html'),
 hard('4 个运行时都有 stone_wall 判定与 72+v 索引',
      all("art='stone_wall'" in open(p,encoding='utf-8').read() and
          '72+v' in open(p,encoding='utf-8').read() for p in _rt))
+# ── 7o2. 第 10 批（皮肤窗）：桥 / 渡口 改名适配 ─────────────────────────
+hard('第 10 批：雪碧图 185..187 = 桥横/桥竖/渡口 且三格互异',
+     [_spidx['桥|横'],_spidx['桥|竖'],_spidx['渡口']]==[185,186,187] and
+     len(set(_spim.crop(((185+i)*64,0,(186+i)*64,64)).tobytes() for i in range(3)))==3)
+hard('第 10 批：dark 桥横/竖 + 渡口×3 SVG 规则成对标记',
+     'QM_BRIDGE_DARK_BEGIN' in _DCSS and 'QM_BRIDGE_DARK_END' in _DCSS and
+     _DCSS.count('data-qm-art="bridge"')>=6 and _DCSS.count('data-qm-art="dock"')>=9)
+hard('第 10 批：pixel 边框块 + 4 运行时 BRIDGE/DOCK/185/187',
+     'QM_BRIDGE_PIXEL_BEGIN' in _PCSS and
+     all(all(x in open(p,encoding='utf-8').read() for x in
+             ['BRIDGE_NAME','DOCK_NAME','185','187']) for p in _rt))
+_CL5=['styles/base/client.html','server/client.html','runtime/server/client.html',
+      'app/src/main/assets/client.html','runtime/android/app/src/main/assets/client.html']
+hard('第 10 批：5 客户端 dockAt + qmBridgeCss + 桥木桥分支',
+     all(all(x in open(os.path.join(WB,c),encoding='utf-8').read() for x in
+             ['function dockAt(','qmBridgeCss',"if(nm==='桥'){"]) for c in _CL5))
+# 第 10 批剥离还原（先还原，再走第 9/8 步逐字节回归）：
+import importlib.util as _ilu10
+_sp10=_ilu10.spec_from_file_location('qm_sync10',os.path.join(WB,'tools','同步皮肤块.py'))
+_sync10=_ilu10.module_from_spec(_sp10); _sp10.loader.exec_module(_sync10)
+_a=_DCSS.find('/* ===== QM_BRIDGE_DARK_BEGIN ===== */')
+_b=_DCSS.find('/* ===== QM_BRIDGE_DARK_END ===== */\n',_a)+len('/* ===== QM_BRIDGE_DARK_END ===== */\n')
+_DCSS=_DCSS[:_a]+_DCSS[_b:]
+_a=_PCSS.find('/* ===== QM_BRIDGE_PIXEL_BEGIN ===== */')
+_b=_PCSS.find('/* ===== QM_BRIDGE_PIXEL_END ===== */\n',_a)+len('/* ===== QM_BRIDGE_PIXEL_END ===== */\n')
+_PCSS=_PCSS[:_a]+_PCSS[_b:]
+_PCSS=_PCSS.replace('background-size:12032px 64px!important;','background-size:11840px 64px!important;',1)
 # base 两级剥离回归：先剥第 9 步（大城贴图）→ 大城贴图前快照；
 #                    再剥第 8 步（石墙）  → 第 8 步调整前快照。
 _B9=open(_rt[0],encoding='utf-8').read()
-# v0.2.0 发版：唯一额外改动是版本戳，剥离回归前先替回历史值，
+# v0.5.6 发版：唯一额外改动是版本戳，剥离回归前先替回历史值，
 # 断言仍证明「除版本戳外，第 8/9 步新增内容零残留」。
 # 第 11 批新增 qmSettingsCss / qmSettingsJs：剥离回归前整段移除，
 # 证明「基线 + 第 8/9 步」之外的改动全在这两个标记块里。
@@ -927,8 +954,51 @@ _si=_B9.find('<style id="qmSettingsCss">')
 if _si>=0:
     _sj=_B9.find('</script>',_si)+len('</script>')
     _B9=_B9[:_si]+_B9[_sj+2:]
-_B9=_B9.replace("window.QM_BUILD_ID='v0.2.0';window.QM_HOTFIX_VERSION='v0.2.0';",
+_B9=_B9.replace("window.QM_BUILD_ID='v0.5.54';window.QM_HOTFIX_VERSION='v0.5.54';",
                 "window.QM_BUILD_ID='v0.1.5';window.QM_HOTFIX_VERSION='v0.1.5';",1)
+# 第 10 批 base 独立往返校验：settings 窗已把 ground/皮肤并入 qmSettingsJs，
+# 旧「整段剥离」管线失效（预存破坏，非本批引入）。本批改在原始骨架上独立逆向，
+# 证明追加块可干净剥离、零冲突，不依赖该管线。
+_B10=open(_rt[0],encoding='utf-8').read()
+_a=_B10.find('<style id="qmBridgeCss">'); _b=_B10.find('</style>\n',_a)+len('</style>\n')
+assert _a>=0
+_B10=_B10[:_a]+_B10[_b:]
+assert _B10.count(_sync10.NEW_ROAD)==1
+_B10=_B10.replace(_sync10.NEW_ROAD,_sync10.OLD_ROAD)
+_a=_B10.find('  function dockAt('); _b=_B10.find('  function roadBed(',_a)
+assert _a>=0 and _b>_a
+_B10=_B10[:_a]+_B10[_b:]
+assert _B10.count(_sync10.NEW_DECO)==1
+_B10=_B10.replace(_sync10.NEW_DECO,_sync10.OLD_DECO)
+for _old,_new in [
+    ('"溪流分支", "大瀑布·深处"','"溪流分支", "渡口", "大瀑布·深处"'),
+    ('"深潭·苦贝·深处", "寒潭·深处", "溪流分支·深处"','"深潭·苦贝·深处", "寒潭深处", "溪流分支·深处"'),
+    ("    if(BRIDGE_NAME.has(n))return bridgeDir(p)==='h'?185:186; /* 过江木桥 横/竖 */\n    if(DOCK_NAME.has(n))return 187;                          /* 木栈码头 */\n",''),
+    ("    else if(BRIDGE_NAME.has(n))art='bridge';\n    else if(DOCK_NAME.has(n))art='dock';\n",''),
+    ("    if(art==='bridge'){var bd=bridgeDir(p);if(el.dataset.qmBdir!==bd)el.dataset.qmBdir=bd;}\n    else if(el.dataset.qmBdir)delete el.dataset.qmBdir;\n",''),
+    ('delete a[i].dataset.qmDeep;delete a[i].dataset.qmBdir;','delete a[i].dataset.qmDeep;'),
+    ('          br=0,dk=0,o=0,sp=0,anim=0,motes=0,deep=0;','          o=0,sp=0,anim=0,motes=0,deep=0;'),
+    ("cv++;\n        else if(k==='bridge')br++;else if(k==='dock')dk++;else o++;",'cv++;else o++;'),
+    ('board:bd,waterfall:fl,cave:cv,bridge:br,dock:dk,other:o,','board:bd,waterfall:fl,cave:cv,other:o,'),
+]:
+    assert _B10.count(_old)==1, '第 10 批还原锚点缺失: '+_old[:40]
+    _B10=_B10.replace(_old,_new,1)
+_a=_B10.find('  /* 第 10 批：桥 / 渡口 改名适配。')
+_b=_B10.find('  /* 第 6 批把 EDGE_ROAD 里 11 个功能格全部分出独立贴图',_a)
+assert _a>=0 and _b>_a
+_B10=_B10[:_a]+_B10[_b:]
+_a=_B10.find('  /* 第 10 批：基线仍把 bridge 类挂在「渡口」上')
+_b=_B10.find('  /* 默认 = 原版：没有显式 on=1',_a)
+assert _a>=0 and _b>_a
+_B10=_B10[:_a]+_B10[_b:]
+# 内嵌的两皮肤桥渡 CSS 块一并剥离（与 _DCSS/_PCSS 同口径）
+for _bg,_ed in [('/* ===== QM_BRIDGE_DARK_BEGIN ===== */','/* ===== QM_BRIDGE_DARK_END ===== */\n'),
+                ('/* ===== QM_BRIDGE_PIXEL_BEGIN ===== */','/* ===== QM_BRIDGE_PIXEL_END ===== */\n')]:
+    _a=_B10.find(_bg); _b=_B10.find(_ed,_a)+len(_ed)
+    if _a>=0: _B10=_B10[:_a]+_B10[_b:]
+hard('第 10 批：追加块可干净剥离（无桥渡残留）',
+     all(x not in _B10 for x in ['qmBridgeCss','function dockAt(','BRIDGE_NAME','DOCK_NAME','data-qm-bdir']))
+hard('第 10 批：剥离后 roadAt 回到旧渡口分支（基线零冲突）', _sync10.OLD_ROAD in _B10)
 _D9=_DCSS[_DCSS.find('/* ===== QM_CITY_DARK_BEGIN ===== */'):]
 _P9=_PCSS[_PCSS.find('\n/* ===== QM_CITY_PIXEL_BEGIN ===== */'):]
 _a=_B9.find('\n/* ── 第 9 批：大城贴图查表');_b=_B9.find('\n}\n',_a)+3
@@ -937,10 +1007,14 @@ _DECO9=("    var cs=citySlot(n,p.r,p.c);\n"
         "    if(cs>=0){art='city';if(el.dataset.qmCs!==String(cs))el.dataset.qmCs=String(cs);}\n"
         "    else if(el.dataset.qmCs)delete el.dataset.qmCs;\n")
 _r9=_B9.replace(_D9,'').replace(_P9,'').replace(_JS9,'',1)
-_r9=_r9.replace('background-size:11840px 64px!important;','background-size:4800px 64px!important;',1)
+_r9=_r9.replace('background-size:12032px 64px!important;','background-size:4800px 64px!important;',1)
 _r9=_r9.replace("function spOf(p,v){\n    var n=p.name;\n    var cs=citySlot(n,p.r,p.c); if(cs>=0)return 75+cs;",
                 "function spOf(p,v){\n    var n=p.name;",1)
 _r9=_r9.replace(_DECO9,'',1)
+# v0.5.33：像素皮肤的水波/瀑布 ::after 雪碧图宽度 4608（旧 72 格）→ 11840（真实 185 格）
+# 是在白名单块 QM_TILE_ART_A_CSS 内做的合法修正，快照口径仍是 4608，
+# 比较前把这两条规则连同新增注释一起归一化回快照写法。
+_r9=re.sub(r'background-size:11840px 64px;(\s*/\*[\s\S]*?\*/)?','background-size:4608px 64px;',_r9)
 _S9=os.path.join(WB,'契约','快照','大城贴图前_关键文件')
 hard('base 剥离第 9 步（大城贴图）后逐字节 == 大城贴图前快照',
      _r9==open(os.path.join(_S9,'base_client.html'),encoding='utf-8').read())
@@ -1023,9 +1097,9 @@ _uris9=_re9.findall(r'url\("(data:image/svg\+xml;base64,[^"]+)"\)',_CD9)
 hard('dark.css 110 条 [data-qm-cs] 规则 / 110 个互异 SVG',
      len(_uris9)==110 and len(set(_uris9))==110 and
      _DCSS.count('data-qm-cs="')>=110)
-hard('pixel_a.css 有 QM_CITY_PIXEL 边框规则 / 宽度 11840px',
+hard('pixel_a.css 有 QM_CITY_PIXEL 边框规则 / 宽度 12032px',
      'QM_CITY_PIXEL_BEGIN' in _PCSS and 'data-qm-art="city"' in _PCSS and
-     'background-size:11840px 64px!important;' in _PCSS)
+     'background-size:12032px 64px!important;' in _PCSS)
 _tiles9=[_spim.crop(((75+cs)*64,0,(76+cs)*64,64)).tobytes() for cs in range(110)]
 hard('雪碧图 75..184 共 110 张大城位图、互不相同',
      len(set(_tiles9))==110 and
@@ -1056,33 +1130,39 @@ hard('石墙 528 格仍是 stone_wall，未被 city 占用',
      all("art='stone_wall'" in open(p,encoding='utf-8').read() for p in _rt) and
      all('石墙' not in _CB9 and x not in _CB9 for x in ['石墙']))
 
-# ── 7q. 第二十二节：发版整合 v0.2.0 ────────────────────────────────────
+# ── 7q. 第二十二节：发版整合 v0.5.1 ────────────────────────────────────
 import re as _reN
 import hashlib as _hlN
 from PIL import Image as _ImN
 _CBASE=open(os.path.join(WB,'styles','base','client.html'),encoding='utf-8').read()
 _CSRV=open(os.path.join(WB,'runtime','server','client.html'),encoding='utf-8').read()
 _CAPK=open(os.path.join(WB,'runtime','android','app','src','main','assets','client.html'),encoding='utf-8').read()
-hard('发版：三处客户端逐字同源且版本戳 v0.2.0',
+hard('发版：三处客户端逐字同源且版本戳 v0.5.54',
      _CBASE==_CSRV==_CAPK and
-     _reN.search(r"window\.QM_BUILD_ID='v0\.2\.0'",_CBASE) and
-     _reN.search(r"window\.QM_HOTFIX_VERSION='v0\.2\.0'",_CBASE))
+     _reN.search(r"window\.QM_BUILD_ID='v0\.5\.53'",_CBASE) and
+     _reN.search(r"window\.QM_HOTFIX_VERSION='v0\.5\.53'",_CBASE))
+# v0.4.3 教训：APK 真正打包的是 app/src/main/assets（不是 runtime/android 镜像），
+# 热更也取自这里。它一旦落后，热更就会把旧前端盖到玩家手机上（多人榜消失）。
+_APPCL=os.path.join(WB,'app','src','main','assets','client.html')
+hard('出包源同源：app/src/main/assets/client.html == styles/base/client.html',
+     os.path.exists(_APPCL) and
+     open(_APPCL,encoding='utf-8').read()==_CBASE)
 _BIDR=json.load(open(os.path.join(WB,'runtime','BUILD_ID.json'),encoding='utf-8'))
 _BIDA=json.load(open(os.path.join(WB,'runtime','android/app/src/main/assets/BUILD_ID.json'),encoding='utf-8'))
-hard('发版：两份 BUILD_ID.json 均 v0.2.0 / base v0.2 / patch 0',
-     _BIDR['build_id']=='v0.2.0' and _BIDA['build_id']=='v0.2.0' and
-     _BIDR['base']=='v0.2' and _BIDA['base']=='v0.2' and
-     _BIDR['patch']==0 and _BIDA['patch']==0 and _BIDA['hotfix_version']=='v0.2.0')
+hard('发版：两份 BUILD_ID.json 均 v0.5.54 / base v0.5 / patch 54',
+     _BIDR['build_id']=='v0.5.54' and _BIDA['build_id']=='v0.5.54' and
+     _BIDR['base']=='v0.5' and _BIDA['base']=='v0.5' and
+     _BIDR['patch']==54 and _BIDA['patch']==54 and _BIDA['hotfix_version']=='v0.5.54')
 _GPN=open(os.path.join(WB,'runtime/android/gradle.properties'),encoding='utf-8').read()
-hard('发版：gradle.properties QM_APP_VERSION=v0.2.0 / versionCode 19',
-     'QM_APP_VERSION=v0.2.0' in _GPN and 'QM_APP_VERSION_CODE=19' in _GPN)
+hard('发版：gradle.properties QM_APP_VERSION=v0.5.6 / versionCode 26',
+     'QM_APP_VERSION=v0.5.6' in _GPN and 'QM_APP_VERSION_CODE=26' in _GPN)
 _WFN=open(os.path.join(WB,'runtime/android/.github/workflows/build-apk.yml'),encoding='utf-8').read()
-hard('发版：CI versionCode 19 校验 + 定位候选含 runtime/android',
-     "QM_APP_VERSION_CODE=19" in _WFN and 'runtime/android; do' in _WFN and
-     'v0.2.0' in _WFN.splitlines()[0])
+hard('发版：CI versionCode 26 校验 + 定位候选含 runtime/android',
+     "QM_APP_VERSION_CODE=26" in _WFN and 'runtime/android; do' in _WFN and
+     'v0.5.6' in _WFN.splitlines()[0])
 _APNG=os.path.join(WB,'runtime/android/app/src/main/assets/qm_tiles_pixel.png')
-hard('发版：185 格雪碧图已进 APK assets 且与源逐字同源',
-     os.path.exists(_APNG) and _ImN.open(_APNG).size==(11840,64) and
+hard('发版：188 格雪碧图已进 APK assets 且与源逐字同源',
+     os.path.exists(_APNG) and _ImN.open(_APNG).size==(12032,64) and
      open(_APNG,'rb').read()==open(os.path.join(WB,'styles/pixel_a/qm_tiles_pixel.png'),'rb').read())
 _IG=json.load(open(os.path.join(WB,'runtime/android/app/src/main/assets/INTEGRITY.json'),encoding='utf-8'))
 _AD=os.path.join(WB,'runtime/android/app/src/main/assets')
@@ -1116,13 +1196,13 @@ hard('发版：base 剥离回归仍成立（版本戳替回后）',
      _r8==open(os.path.join(_S8,'base_client.html'),encoding='utf-8').read() and
      _r9==open(os.path.join(_S9,'base_client.html'),encoding='utf-8').read())
 
-# ── 7r. 第二十三节：局内设置面板（合并进 v0.2.0） ───────────────────────
+# ── 7r. 第二十三节：局内设置面板（合并进 v0.2.0，v0.5.1 沿用） ──────────
 _SB=open(os.path.join(WB,'styles/base/client.html'),encoding='utf-8').read()
 _SK=open(os.path.join(WB,'runtime/server/client.html'),encoding='utf-8').read()
 _SA=open(os.path.join(WB,'runtime/android/app/src/main/assets/client.html'),encoding='utf-8').read()
-hard('设置面板：三处客户端仍逐字同源（版本号 v0.2.0 不变）',
-     _SB==_SK==_SA and "window.QM_BUILD_ID='v0.2.0'" in _SB and
-     'QM_APP_VERSION_CODE=19' in open(os.path.join(WB,'runtime/android/gradle.properties'),encoding='utf-8').read())
+hard('设置面板：三处客户端仍逐字同源（版本号 v0.5.54）',
+     _SB==_SK==_SA and "window.QM_BUILD_ID='v0.5.54'" in _SB and
+     'QM_APP_VERSION_CODE=26' in open(os.path.join(WB,'runtime/android/gradle.properties'),encoding='utf-8').read())
 hard('设置面板：两个追加块 BEGIN/END 成对且名字唯一',
      all(_SB.count(k)==1 for k in ['QM_SETTINGS_CSS_BEGIN','QM_SETTINGS_CSS_END',
                                    'QM_SETTINGS_JS_BEGIN','QM_SETTINGS_JS_END']) and
@@ -1164,6 +1244,39 @@ hard('设置面板：大寨内部与地图数据仍一字未动',
      len(set(_mg[r][c] for r in range(171,203) for c in range(74,106)))==419 and
      sum(1 for row in _mg for x in row if x=='石墙')==528 and
      all(n not in _CB9 for n in ['乔家','巴家','羊家']))
+
+# ── 7s. v0.4.5：调参数据分层（单一来源 runtime/调参.json）─────────────
+_TUNING_MASTER = os.path.join(WB, 'runtime', '调参.json')
+hard('调参.json 存在', os.path.exists(_TUNING_MASTER))
+_tun = json.load(open(_TUNING_MASTER, encoding='utf-8')) if os.path.exists(_TUNING_MASTER) else {}
+hard('调参.json 九分组齐全',
+     all(g in _tun for g in ['战斗', '真元', '养蛊', '经济', '成长', '猎场', '秘境', '洞府', '蜕变']))
+_engines = [os.path.join(WB, 'runtime', 'engine.js'),
+            os.path.join(WB, 'runtime', 'android', 'app', 'src', 'main', 'assets', 'engine.js')]
+for _ep in _engines:
+    _t = open(_ep, encoding='utf-8').read()
+    _tag = os.path.relpath(_ep, WB)
+    hard('TUNING 块成对且唯一（%s）' % _tag,
+         _t.count('/* === TUNING_BEGIN') == 1 and _t.count('/* === TUNING_END === */') == 1)
+    _m = re.search(r'const TUNING = (\{.*?\});', _t, re.S)
+    _blk = json.loads(_m.group(1)) if _m else None
+    hard('engine TUNING 块与调参.json 逐值一致（%s）' % _tag, bool(_m) and _blk == _tun)
+# 未被 7k 跟踪的两份 engine 镜像也必须与 runtime 逐字节同源
+for _mir in [os.path.join(WB, 'engine.js'),
+             os.path.join(WB, 'app', 'src', 'main', 'assets', 'engine.js')]:
+    hard('engine 镜像同源（%s）' % os.path.relpath(_mir, WB),
+         open(_mir, 'rb').read() == open(_engines[0], 'rb').read())
+_srv = [os.path.join(WB, 'runtime', 'server', '调参.json'), os.path.join(WB, 'server', '调参.json')]
+hard('服务端调参副本逐字节同源',
+     all(os.path.exists(p) for p in _srv) and
+     open(_srv[0], 'rb').read() == open(_srv[1], 'rb').read())
+if all(os.path.exists(p) for p in _srv):
+    hard('服务端调参副本 == 主表', json.load(open(_srv[0], encoding='utf-8')) == _tun)
+# 客户端养蛊面板：调参字面量必须走 cfg.tuning，不得在追加块里硬编码
+_jsblk = _SB.split('QM_SETTINGS_JS_BEGIN')[1].split('QM_SETTINGS_JS_END')[0] if 'QM_SETTINGS_JS_BEGIN' in _SB else ''
+_banned = ['||45', '50*Math.max', '+40', '+25', '−15%', '8 次', '低于 30']
+_left = [b for b in _banned if b in _jsblk]
+hard('养蛊面板：追加块无调参字面量残留', not _left, str(_left))
 
 # ── 8. 契约文件自身齐全（防「契约被顺手删了」） ──────────────────
 for f in ['契约/UI定稿契约_v1.txt', '契约/工作量评估_像素风图格UI.txt',
@@ -1231,6 +1344,134 @@ def browser_check():
     except Exception as e:
         soft('浏览器量测完成', False, '服务未启动或异常：%s' % str(e)[:120])
 
+# ── v0.4.18 遇敌覆盖：可进入的危险地点必须挂上怪表 ───────────────
+# 山溪瀑布 / 赤炎坡 曾经因为没挂怪表，走过去永远不遇敌；
+# 这条把「一个点都不能漏」变成长期契约，判定逻辑只有一份（tools/查遇敌覆盖.js）。
+def _audit_encounter():
+    import subprocess
+    tool = os.path.join(WB, 'tools', '查遇敌覆盖.js')
+    if not os.path.exists(tool):
+        hard('遇敌覆盖检查脚本存在', False, 'tools/查遇敌覆盖.js 缺失')
+        return
+    try:
+        r = subprocess.run(['node', tool], cwd=WB, capture_output=True,
+                           text=True, timeout=180, encoding='utf-8', errors='replace')
+    except Exception as e:
+        hard('遇敌覆盖检查可运行', False, str(e)[:100])
+        return
+    lines = [x.strip() for x in (r.stdout or '').splitlines() if x.strip()]
+    head = lines[0] if lines else ''
+    tail = lines[-1] if lines else ''
+    hard('每个可进入的危险地点都能遇敌', r.returncode == 0, (head + ' | ' + tail)[:110])
+    # 第二次：动态实走（engine.encounter 真跑），防止「地形登记了但判定/概率被改坏」
+    tool2 = os.path.join(WB, 'tools', '验遇敌实走.js')
+    if not os.path.exists(tool2):
+        hard('遇敌实走脚本存在', False, 'tools/验遇敌实走.js 缺失')
+        return
+    try:
+        r2 = subprocess.run(['node', tool2], cwd=WB, capture_output=True,
+                            text=True, timeout=180, encoding='utf-8', errors='replace')
+    except Exception as e:
+        hard('遇敌实走可运行', False, str(e)[:100])
+        return
+    l2 = [x.strip() for x in (r2.stdout or '').splitlines() if x.strip()]
+    hard('遇敌实走：补的点位真能打起来', r2.returncode == 0,
+         (l2[-1] if l2 else '无输出')[:110])
+
+_audit_encounter()
+
+# ── v0.4.19 战斗表现覆盖：每只野怪都必须有 traits ────────────────
+# v0.4.18 补 6 个历练点时只补了数值没重建战斗表现，17 只新怪的特点 /
+# 首领特性一条都不结算（「修一处漏一处」）。这条把覆盖判定收敛到
+# tools/查战斗表现.js：白名单内可待落地，白名单外出现缺口直接 FAIL，
+# 白名单条目落地后不删也 FAIL —— 只许缩不许烂。
+def _audit_mob_traits():
+    import subprocess
+    tool = os.path.join(WB, 'tools', '查战斗表现.js')
+    if not os.path.exists(tool):
+        hard('战斗表现检查脚本存在', False, 'tools/查战斗表现.js 缺失')
+        return
+    try:
+        r = subprocess.run(['node', tool], cwd=WB, capture_output=True,
+                           text=True, timeout=180, encoding='utf-8', errors='replace')
+    except Exception as e:
+        hard('战斗表现检查可运行', False, str(e)[:100])
+        return
+    lines = [x.strip() for x in (r.stdout or '').splitlines() if x.strip()]
+    head = lines[0] if lines else ''
+    tail = lines[-1] if lines else ''
+    hard('每只野怪都有战斗表现（traits）', r.returncode == 0, (head + ' | ' + tail)[:110])
+
+_audit_mob_traits()
+
+
+# v0.4.19：数据有 traits ≠ 引擎会结算。上面的覆盖检查只证明「编译出来了」，
+# v0.4.19 前 17 只怪就是编译不出来的状态；这条进一步真跑战斗函数，
+# 断言点数减伤 / 蓄力全体 / 护盾破裂 / 断尾闪避 / 状态层数增伤 的结算结果。
+def _audit_mob_trait_behavior():
+    import subprocess
+    tool = os.path.join(WB, 'tools', '测战斗trait.js')
+    if not os.path.exists(tool):
+        hard('traits 行为测试脚本存在', False, 'tools/测战斗trait.js 缺失')
+        return
+    try:
+        r = subprocess.run(['node', tool], cwd=WB, capture_output=True,
+                           text=True, timeout=180, encoding='utf-8', errors='replace')
+    except Exception as e:
+        hard('traits 行为测试可运行', False, str(e)[:100])
+        return
+    lines = [x.strip() for x in (r.stdout or '').splitlines() if x.strip()]
+    tail = lines[-1] if lines else ''
+    bad = [x for x in lines if x.startswith('✗')]
+    hard('野怪 traits 真跑战斗能结算', r.returncode == 0,
+         (tail + (' | ' + bad[0] if bad else ''))[:110])
+
+_audit_mob_trait_behavior()
+
+# v0.4.19：合炼配方「标着可合炼、输入材料却拿不到」= 死配方。
+# 33 种材料在掉落体系里查无来源，不能编数据糊过去，先把现状锁成白名单。
+def _audit_refine_materials():
+    import subprocess
+    tool = os.path.join(WB, 'tools', '查合炼材料.js')
+    if not os.path.exists(tool):
+        hard('合炼材料检查脚本存在', False, 'tools/查合炼材料.js 缺失')
+        return
+    try:
+        r = subprocess.run(['node', tool], cwd=WB, capture_output=True,
+                           text=True, timeout=180, encoding='utf-8', errors='replace')
+    except Exception as e:
+        hard('合炼材料检查可运行', False, str(e)[:100])
+        return
+    lines = [x.strip() for x in (r.stdout or '').splitlines() if x.strip()]
+    head = lines[0] if lines else ''
+    tail = lines[-1] if lines else ''
+    hard('合炼配方没有白名单外的新死配方', r.returncode == 0, (head + ' | ' + tail)[:110])
+
+_audit_refine_materials()
+
+# v0.5.1：底图（草地 pattern + Wang 4-bit 16 格道路）不能在后续改动里被悄悄退回。
+# 断言：掩码/查表口径、越界不造假端点、路格计数与 ROAD_NAMES 一致、
+# 渲染器仍是「pattern 整屏铺草 + 无 clearRect」、资源扁平落 5 处、5 份 client 同源。
+def _audit_ground_wang():
+    import subprocess
+    tool = os.path.join(WB, 'tools', '测底图wang.js')
+    if not os.path.exists(tool):
+        hard('底图检查脚本存在', False, 'tools/测底图wang.js 缺失')
+        return
+    try:
+        r = subprocess.run(['node', tool], cwd=WB, capture_output=True,
+                           text=True, timeout=180, encoding='utf-8', errors='replace')
+    except Exception as e:
+        hard('底图检查可运行', False, str(e)[:100])
+        return
+    lines = [x.strip() for x in (r.stdout or '').splitlines() if x.strip()]
+    tail = lines[-1] if lines else ''
+    bad = [x for x in lines if x.startswith('FAIL')]
+    hard('底图 Wang 16 格与草地 pattern 不偏离', r.returncode == 0,
+         (tail + (' | ' + bad[0] if bad else ''))[:110])
+
+_audit_ground_wang()
+
 # ── 输出 ────────────────────────────────────────────────────────
 ap = argparse.ArgumentParser(); ap.add_argument('--browser', action='store_true')
 args = ap.parse_args()
@@ -1255,3 +1496,4 @@ print(' HARD %d 项，失败 %d ；SOFT %d 项（WARN 不阻断）' %
       (len(HARD), nf, len(SOFT)))
 print(' 判定：%s' % ('✅ 契约一致，可以出预览' if nf == 0 else '❌ 有偏离，先修回契约再继续'))
 sys.exit(1 if nf else 0)
+

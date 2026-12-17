@@ -1,0 +1,51 @@
+{
+  "build_id": "v0.5.55",
+  "app": "蛊仙传",
+  "server_pkg": "青茅山_v0.5.6.zip",
+  "android_pkg": "安卓_v0.5.6.zip",
+  "default_ws": "ws://8.138.91.66:8787",
+  "required_intents": [
+    "stall_list",
+    "stall_add",
+    "stall_buy",
+    "stall_cancel",
+    "gu_refine",
+    "refine_start",
+    "battle_start",
+    "battle_action",
+    "world_chat",
+    "friend_add",
+    "friend_accept",
+    "friend_reject",
+    "chat",
+    "killmove_set",
+    "killmove_deduce_start",
+    "killmove_name",
+    "killmove_delete",
+    "gu_craft",
+    "accept_task",
+    "submit_task",
+    "hello",
+    "gift_open",
+    "hotfix_query",
+    "npc_talk",
+    "building",
+    "bld_buy"
+  ],
+  "说明": "南疆大地图乙方案 v3（布局收紧）：①两江严格 X 形交汇于 (270,273)，武家武仪山落在交点西南 95 格、为全图最南超级势力，商家在交点东侧、铁家在东北万程山、乔家在西北大鹏山；②龟背山由青茅山子地点升为独立大区，青茅山子地点 24→23，南疆大区 49→50，地点总数 87；③青茅山核心椭圆 34×38→40×44（5517 格），大区最小中心距 32→34、子地点 7.4→8.0，点位两两边缘净距全部 ≥18.8 格，锚点漂移全部 <12 格；④白骨原回到熊家寨以西、与山外白骨山分列两处。本次不含图鉴/材料/蛊虫改动。老档坐标一次性重置（WORLD_REV 3a）。",
+  "base": "v0.5",
+  "patch": 55,
+  "version_rule": "主版本由发布者显式提升（v0.1 → v0.2 → v0.5）；每次热更新 patch+1（v0.5.1 → v0.5.2 …）",
+  "hotfix": {
+    "endpoint": "/hotfix/manifest.json",
+    "min_native": 25,
+    "sign_alg": "SHA256withRSA"
+  },
+  "版本提升记录": {
+    "日期": "2026-12-15",
+    "从": "v0.5.54",
+    "到": "v0.5.55",
+    "依据": "南疆大地图乙方案 v3：布局收紧与原著对齐（不含图鉴/材料/蛊虫）"
+  },
+  "hotfix_version": "v0.5.55"
+}

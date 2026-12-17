@@ -1,0 +1,535 @@
+diff --git "a/tools\\_rollback\\server.live.masked.js" "b/tools\\_rollback\\server.new.masked.js"
+index d2bf5d4..a92e446 100644
+--- "a/tools\\_rollback\\server.live.masked.js"
++++ "b/tools\\_rollback\\server.new.masked.js"
+@@ -166,4 +166,168 @@ const CRAFT_EXTRA = (() => {
+ })();
+ Object.assign(ITEM_ALL, CRAFT_EXTRA);
++
++/* ===== v0.5.35：蛊铺 / 行商 / 赌石（元石买蛊的第一套口径）=====
++ * 这三样都挂在「已经存在的地块」上，一格地图数据都不动：
++ *   山寨蛊铺 → 三寨的「商铺」格（原来只卖兽骨兽肉）
++ *   行商     → 三寨寨门内第一格主路（坐标）+ 两城遍布的「商队棚户」（地块名）
++ *   赌石场   → 商家城「赌石坊 / 赌石商铺 / 解石台」+ 铁家城「街边小摊」
++ * 货架与开石结果全部服务端生成，客户端只负责画。 */
++/* ---- 口径表（服务端唯一来源，随 cfg 下发；engine.js 一格不动，避免和图鉴线抢文件）---- */
++const SHOP35 = {
++  /* 蛊的元石买价：原先不存在（功绩商店走功绩、掉落白给）。锚点：野猪一场 5 元石、
++     悬赏 8、族俸 2/月 —— 一转 60 ≈ 12 场，每升一转 ×4，五转 12000 只能长期攒。 */
++  SHOP_GU_PRICE: { 1: 60, 2: 240, 3: 900, 4: 3200, 5: 12000 },
++  PEDDLER_MAT_MARKUP: 1.15,    // 行商材料：比商铺贵 15%
++  PEDDLER_GU_MARKUP: 1.25,     // 行商蛊：比蛊铺贵 25%
++  PEDDLER_MAT_N: 8,            // 每次摆 8 种材料
++  PEDDLER_GU_N: 3,             // 每次摆 3 只蛊
++  /* 三寨走坐标（寨门内第一格主路），两城走地块名（城市里成片的「商队棚户」） */
++  PEDDLER_SITES: [
++    { id: 'guyue',    名称: '驼铃行商·沙九',   属地: '古月寨',     r: 67, c: 120, 转数: [1, 2, 3] },
++    { id: 'xiongjia', 名称: '皮毛行商·巴图',   属地: '熊家寨',     r: 67, c: 100, 转数: [1, 2, 3] },
++    { id: 'baijia',   名称: '药草行商·柳三娘', 属地: '白家寨',     r: 87, c: 110, 转数: [1, 2, 3] },
++    { id: 'shangjia', 名称: '行商·贾六',       属地: '商家·商家城', tile: '商队棚户', 转数: [2, 3, 4] },
++    { id: 'tiejia',   名称: '行商·铁算盘',     属地: '铁家·万程山', tile: '商队棚户', 转数: [2, 3, 4] }
++  ],
++  /* 赌石五档 → 对应转数。5% 出该转蛊；蛊价/档价 = 2.0~3.4，暴富感来自 5% 那一下 */
++  GAMBLE_TIERS: [
++    { key: '杂等', 转: 1, 价: 30,   材料件: [1, 2],     材料种: 1 },
++    { key: '下等', 转: 2, 价: 90,   材料件: [3, 6],     材料种: 2 },
++    { key: '中等', 转: 3, 价: 300,  材料件: [10, 20],   材料种: 2 },
++    { key: '高等', 转: 4, 价: 1000, 材料件: [32, 64],   材料种: 3 },
++    { key: '特等', 转: 5, 价: 3500, 材料件: [110, 220], 材料种: 3 }
++  ],
++  GAMBLE_GU_P: 0.05,       // 出蛊
++  GAMBLE_MAT_P: 0.60,      // 出材料（其余退元石）
++  GAMBLE_STONE_MIN: 0.30,  // 退元石：档价 30%~80%
++  GAMBLE_STONE_MAX: 0.80
++};
++/** 蛊是否属于给定流派组（流派字段可能是「月道／光道」复合，逐项比） */
++function splitSchool35(v) {
++  return String(v == null ? '' : v).split(/[\/／、,，|｜]+/)
++    .map(x => x.trim()).filter(x => x && !/^[-—待考未明确无]$/.test(x));
++}
++function guSchoolMatch35(g, schools) {
++  const want = (schools || []).filter(Boolean);
++  if (!want.length) return false;
++  return splitSchool35(g && g.流派).some(x => want.indexOf(x) >= 0);
++}
++const PEDDLER_MATS = (() => {
++  const out = [];
++  for (const [n, f] of Object.entries(ITEM_ALL)) {
++    if (!f || f.仅酒肆 || f.仅配方) continue;
++    if (n === '青竹酒' || n === '开窍礼盒') continue;
++    if (!(f.买价 > 0)) continue;
++    out.push(n);
++  }
++  return out.sort();
++})();
++function guPriceOf(z, markup) {
++  const base = (SHOP35.SHOP_GU_PRICE || {})[z] || 60;
++  return Math.ceil(base * (markup || 1));
++}
++/** 山寨蛊铺：当前所在寨的流派 × 1~3 转，全部上架（本寨招牌蛊） */
++function villageGuShopOf(p) {
++  const fk = factionKey(p);
++  const reg = (E.WORLD.REGIONS || {})[fk] || {};
++  const lp = reg.流派 || [];
++  const list = [];
++  for (const z of [1, 2, 3])
++    for (const g of (GU_BY_Z[z] || []))
++      if (guSchoolMatch35(g, lp)) list.push({ 名称: g.名称, 转数: z, 流派: g.流派 || null, 价: guPriceOf(z) });
++  return { 寨: fk, 流派: lp, list, 全部: (GU_BY_Z[1] || []).length + (GU_BY_Z[2] || []).length + (GU_BY_Z[3] || []).length };
++}
++/** 玩家脚下是否有行商：「三寨坐标」或「城市里的商队棚户」 */
++function peddlerSiteOf(p) {
++  const t = tileOf(p);
++  for (const s of (SHOP35.PEDDLER_SITES || [])) {
++    if (s.r != null) { if (p.mapR === s.r && p.mapC === s.c) return s; continue; }
++    if (s.tile && t === s.tile && inPlaceRect(p, s.属地)) return s;
++  }
++  return null;
++}
++function inPlaceRect(p, key) {
++  const pl = (E.WORLD.PLACES || {})[key];
++  const rc = pl && pl.区域 && pl.区域.矩形;
++  return !!rc && p.mapR >= rc.r0 && p.mapR <= rc.r1 && p.mapC >= rc.c0 && p.mapC <= rc.c1;
++}
++/** 玩家脚下是否是赌石场（商家城五城赌石坊 / 解石台，铁家城街边小摊） */
++function gambleHere(p) {
++  const t = tileOf(p);
++  if (/赌石坊|赌石商铺|解石台/.test(t)) return { 名: '商家城·五城赌石场', 城: '商家·商家城', 地块: t };
++  if (t === '街边小摊') return { 名: '万程山·街边赌石摊', 城: '铁家·万程山', 地块: t };
++  return null;
++}
++/* ---- 行商：货架按游戏年生成，一年一换 ---- */
++function peddlerYearOf(days) { return Math.floor((days || 0) / E.CFG.DAYS_PER_YEAR); }
++function genPeddlerStock(site) {
++  const mats = [], gus = [];
++  const pool = PEDDLER_MATS.slice();
++  const n = Math.min(SHOP35.PEDDLER_MAT_N, pool.length);
++  for (let i = 0; i < n; i++) {
++    const name = pool.splice(Math.floor(rng() * pool.length), 1)[0];
++    const base = (ITEM_ALL[name] && ITEM_ALL[name].买价) || 10;
++    mats.push({ 名称: name, 数量: 1 + Math.floor(rng() * 3), 价: Math.ceil(base * SHOP35.PEDDLER_MAT_MARKUP) });
++  }
++  const zones = site.转数 || [1, 2, 3];
++  const used = {};
++  for (let i = 0; i < SHOP35.PEDDLER_GU_N; i++) {
++    const z = zones[Math.floor(rng() * zones.length)];
++    const pz = (GU_BY_Z[z] || []).filter(g => !used[g.名称]);
++    if (!pz.length) continue;
++    const g = pz[Math.floor(rng() * pz.length)];
++    used[g.名称] = 1;
++    gus.push({ 名称: g.名称, 转数: z, 流派: g.流派 || null, 价: guPriceOf(z, SHOP35.PEDDLER_GU_MARKUP) });
++  }
++  return { mats, gus };
++}
++function ensurePeddlers() {
++  const y = peddlerYearOf(WORLD.days);
++  if (!WORLD.peddlers || WORLD.peddlers.year !== y || !WORLD.peddlers.stock) {
++    const stock = {};
++    for (const s of (SHOP35.PEDDLER_SITES || [])) stock[s.id] = genPeddlerStock(s);
++    WORLD.peddlers = { year: y, stock, 第几年: y + 1, bornDay: WORLD.days };
++    persistWorld();
++    console.log('[world] 行商换货 · 第 ' + (y + 1) + ' 年 · ' + Object.keys(stock).length + ' 处');
++  }
++  return WORLD.peddlers;
++}
++function peddlerViewFor(p) {
++  const site = peddlerSiteOf(p);
++  if (!site) return null;
++  const pd = ensurePeddlers();
++  const st = pd.stock[site.id] || { mats: [], gus: [] };
++  return { id: site.id, 名称: site.名称, 属地: site.属地, 年: pd.第几年 || 1,
++           下次换货: (pd.year + 1) * E.CFG.DAYS_PER_YEAR, mats: st.mats, gus: st.gus };
++}
++/* ---- 赌石：五档，5% 出对应转数的蛊，其余材料包 / 退回元石 ---- */
++function gambleRoll(tier) {
++  const C = E.CFG;
++  const r = rng();
++  if (r < C.GAMBLE_GU_P) {
++    const pool = GU_BY_Z[tier.转] || [];
++    if (!pool.length) return { kind: 'stone', stones: Math.max(1, Math.round(tier.价 / 2)) };
++    const g = pool[Math.floor(rng() * pool.length)];
++    return { kind: 'gu', gu: { 名称: g.名称, 转数: tier.转, 流派: g.流派 || null,
++      图鉴: (g.机制陈述 || '').slice(0, 60) } };
++  }
++  if (r < C.GAMBLE_GU_P + C.GAMBLE_MAT_P) {
++    const total = tier.材料件[0] + Math.floor(rng() * (tier.材料件[1] - tier.材料件[0] + 1));
++    const kinds = Math.min(tier.材料种, PEDDLER_MATS.length);
++    const pool = PEDDLER_MATS.slice(), picks = [];
++    for (let i = 0; i < kinds && pool.length; i++)
++      picks.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
++    const out = [];
++    let left = total;
++    for (let i = 0; i < picks.length; i++) {
++      const q = i === picks.length - 1 ? left : Math.max(1, Math.round(total / picks.length));
++      left -= q;
++      if (q > 0) out.push({ 名称: picks[i], 数量: q });
++    }
++    return { kind: 'mat', mats: out };
++  }
++  const pct = C.GAMBLE_STONE_MIN + rng() * (C.GAMBLE_STONE_MAX - C.GAMBLE_STONE_MIN);
++  return { kind: 'stone', stones: Math.max(1, Math.round(tier.价 * pct)) };
++}
+ // ===== 阶段2x：摊位元数据 + 统一下发（摆摊面板同源） =====
+ function itemMeta(name) {
+@@ -280,4 +444,5 @@ const WORLD = {
+   refreshKey: store.worldGet('refreshKey', ''),
+   stalls: store.worldGet('stalls', []),
++  peddlers: store.worldGet('peddlers', null),   // v0.5.35：行商货架（按游戏年刷新）
+   shared: store.worldGet('shared', {}),
+   startWall: Date.now()
+@@ -290,4 +455,5 @@ function persistWorld() {
+   store.worldSet('refreshKey', WORLD.refreshKey);
+   store.worldSet('stalls', WORLD.stalls || []);
++  store.worldSet('peddlers', WORLD.peddlers || null);
+   store.worldSet('worldChat', WORLD.worldChat || []);
+   store.worldSet('shared', WORLD.shared || {});   // v0.4：多人悬赏榜（全服共享，先到先得）
+@@ -533,5 +699,6 @@ function recalcStats(p) {
+   p.worldDays = (typeof WORLD !== 'undefined' && WORLD.days) || p.worldDays || 0;
+   const _pas = E.equipPassiveOf(p.equipped || [], p.worldDays, p.equipSince || {});
+-  p.power = s.power + Math.round(_pas.growAdd || 0);
++  /* 棕熊本力：永久力量（powerBonus）单独累加，不随转数重算被覆盖 */
++  p.power = s.power + Math.round(_pas.growAdd || 0) + (Number(p.powerBonus) || 0);
+   p.zhenyuanMax = E.zhenyuanMaxOf(p.qiaoCap, p.seaRatio);
+   p.hp = E.clamp(Math.round(p.hpMax * hr), 0, p.hpMax);
+@@ -619,4 +786,24 @@ const GIFT_POOLS = (() => {
+ /** 一转池（老接口，开窍礼盒沿用） */
+ const GIFT_POOL = GIFT_POOLS[1] || [];
++/* v0.5.27：多转系列蛊（驭兽蛊 1~5 转 / 奴隶蛊 1~5 转）——
++ * 系统给蛊时按玩家当前转数取「不超过玩家的最高档」，不再把高转蛊塞成用不了的蛊卵。
++ * 非多转蛊保持 grantGu 原有的「超转 → 未炼化蛊卵」口径不动。 */
++const REV_TURN = Object.fromEntries((REV_CODEX || []).map(g => [g.名称, Number(g.转数) || 0]));
++const GU_SERIES_OF = {}, GU_SERIES_TURNS = {};
++for (const g of (REV_CODEX || [])) {
++  if (!g || !g.系列) continue;
++  GU_SERIES_OF[g.名称] = g.系列;
++  (GU_SERIES_TURNS[g.系列] = GU_SERIES_TURNS[g.系列] || []).push({ 名称: g.名称, 转数: Number(g.转数) || 1 });
++}
++function turnFitName(p, name) {
++  if (!name) return name;
++  const z = Number(REV_TURN[name] || (GU_BY_NAME[name] || {}).转数 || E.guRankOf(name) || 0);
++  const pz = Number(p && p.zhuan) || 1;
++  if (!z || z <= pz) return name;
++  const ser = GU_SERIES_OF[name];
++  if (!ser) return name;
++  const cand = (GU_SERIES_TURNS[ser] || []).filter(x => x.转数 <= pz).sort((a, b) => b.转数 - a.转数)[0];
++  return cand ? cand.名称 : name;
++}
+ function grantGu(p, name, source) {
+   if (!name) return;
+@@ -1004,9 +1191,9 @@ function guTurnOf(n) {
+  * 曲线仅作为字段缺失时的兜底。
+  */
+-function guZyCost(n) {
++function guZyCost(n, pRank) {
+   const s = E.GU_SKILLS[n];
+   const raw = s && s.真元;
+   if (raw != null && Number.isFinite(Number(raw))) return Math.max(0, Math.round(Number(raw)));
+-  return CARE.ZY[guTurnOf(n)] || 45;
++  return CARE.ZY[guTurnOf(n)] || 36;
+ }
+ /* v0.4.13：真元「够不够」只看这只蛊自己的真元。
+@@ -1462,4 +1649,11 @@ function settleCraftJobs(p) {
+       const name = craftUniqueName(p, String(r.产物));
+       registerCraftGu(p, name, r, j.recipe);
++      /* v0.5.33 书虫：记下这次成功合炼的投入与产物，供书虫抄录（只记最近一次） */
++      p.lastCraft = {
++        名称: j.名称 || name, 产物: name, 原产物: r.产物, 模式: j.mode || 'refine',
++        投入: (j.items || []).map(x => ({ 名称: String(x.名称 || x.name || ''), 数量: Number(x.数量 || 1) || 1 })),
++        结果: r.结果 || '', 匹配度: r.匹配度 != null ? r.匹配度 : null,
++        日: Math.max(1, (j.untilDays || 0) - (j.fromDays || 0)), 记于第: WORLD.days
++      };
+       log(p, '玉盘炼制成功【' + name + '】· ' + r.结果 + ' · 已收入蛊虫袋（可装空窍 / 战斗 / 回炉）');
+     } else if (r.结果 === '炸蛊') {
+@@ -1804,4 +1998,8 @@ function snapshot(p) {
+       refreshKey: WORLD.refreshKey, nextRefreshDay: CFG.REFRESH_DAY,
+       shops: WORLD.shops[factionKey(p)] || [],
++      // v0.5.35：脚下这格若是行商 / 山寨商铺 / 赌石场，把货架或价目表带过来
++      peddler: peddlerViewFor(p),
++      villageGuShop: (tileOf(p) === '商铺') ? villageGuShopOf(p) : null,
++      gambleHere: gambleHere(p),
+       currentFaction: currentFaction(p), regionId: E.regionAt(p.mapR, p.mapC),
+       currentMerit: p.merit[factionKey(p)] || 0,
+@@ -1902,4 +2100,8 @@ function snapshot(p) {
+       // 阶段2r：施工单配置（商铺常驻表 / 标记分类 / 月相八相）同源下发，客户端不自己造口径
+       shopItems: ITEM_ALL, markKinds: CFG.MARK_KINDS,
++      // v0.5.35：元石买蛊价目 / 赌石五档 / 行商点位（口径只在 engine.CFG，客户端不另造）
++      shopGuPrice: SHOP35.SHOP_GU_PRICE, gambleTiers: SHOP35.GAMBLE_TIERS,
++      gambleGuP: SHOP35.GAMBLE_GU_P, gambleMatP: SHOP35.GAMBLE_MAT_P,
++      peddlerSites: SHOP35.PEDDLER_SITES,
+       markColors: CFG.MARK_COLORS, moonPhaseFx: CFG.MOON_PHASE_FX,
+       columns: CFG.CODEX_COLUMNS, koDays: CFG.KO_DAYS, columnsGuSell: CFG.GU_SELL,
+@@ -2571,5 +2773,5 @@ function handle(client, msg) {
+       // 这里以服务端权威物品表兜底：固定物品永远可上架，蛊虫才要求已炼化。
+       const _name0 = String(msg.name || '');
+-      const _isItem = !!ITEM_ALL[_name0] || String(msg.kind || '') === '物品';
++      const _isItem = !!ITEM_ALL[_name0] || String(msg.kind || '') === '物品' || /^手抄配方·/.test(_name0);
+       if (!need(client, _isItem || (p.refinedGu || []).includes(_name0),
+                 '这只蛊尚未炼化，请先在背包里点「炼化」完成后再上架')) break;
+@@ -2740,4 +2942,54 @@ function handle(client, msg) {
+       if (!need(client, !p.guRefine && !p.killmoveDeduce, '炼化 / 推演杀招期间不能炼制')) break;
+       ensureCraftInjected();
++      /* ===== v0.5.33 幡然蛊 / 浪子蛊：拆解通道 =====
++         玉盘里放「一只待拆的蛊 + 一只幡然/浪子」共两只即可，不受三种材料门槛限制。
++         幡然：返还低一转的蛊 + 一半材料；浪子：返还低一转的蛊 + 全部材料。
++         配料来自该蛊在 REFINE_RECIPES 的炼制记录——没有记录就拆不开，不凭空生成。 */
++      const _itN = (Array.isArray(msg.items) ? msg.items : [])
++        .map(x => String((x && (x.名称 || x.name)) || ''));
++      const _disName = _itN.find(n => n === '幡然蛊' || n === '浪子蛊');
++      if (_disName) {
++        const _tgt = _itN.find(n => n && n !== '幡然蛊' && n !== '浪子蛊');
++        if (!need(client, !!_tgt, '拆解要两只蛊：一只待拆的蛊 + 一只【' + _disName + '】')) break;
++        const _own = (n) => Number((p.inventory || {})[n] || 0)
++          + (p.bag || []).filter(x => x === n).length
++          + (p.equipped || []).filter(x => x === n).length
++          + Number((p.guStock || {})[n] || 0);
++        if (!need(client, _own(_tgt) >= 1, '背包里没有【' + _tgt + '】')) break;
++        if (!need(client, _own(_disName) >= 1, '背包里没有【' + _disName + '】')) break;
++        if (!need(client, !(p.equipped || []).includes(_tgt), '【' + _tgt + '】装在空窍里，先卸下来再拆')) break;
++        let _rec = null;
++        const _all = (E.REFINE_RECIPES || {});
++        for (const _id in _all) if (_all[_id] && _all[_id].输出 === _tgt) { _rec = _all[_id]; break; }
++        if (!need(client, !!_rec, '【' + _tgt + '】没有可考的炼制记录，拆不开（只拆得出有配方的蛊）')) break;
++        const _back = (_rec.输入 || []).filter(x => x && x.n && !x.g);
++        if (!need(client, _back.length > 0, '【' + _tgt + '】的配方里没有可返还的蛊，拆了也只剩材料')) break;
++        const _isLang = _disName === '浪子蛊';
++        const _allMats = (_rec.材料 || []).slice();
++        const _giveMats = _isLang ? _allMats : _allMats.slice(0, Math.floor(_allMats.length / 2));   /* 幡然只退一半，向下取整：1 种退 0、2 种退 1 */
++        for (const _nm of [_tgt, _disName]) {
++          let _need = 1;
++          const _bags = (p.bag || []).filter(x => x === _nm).length;
++          if (_bags >= _need) {
++            p.bag = (p.bag || []).filter(n => { if (n === _nm && _need > 0) { _need--; return false; } return true; });
++          } else if (Number((p.inventory || {})[_nm] || 0) >= _need) {
++            p.inventory[_nm] = Number(p.inventory[_nm]) - _need;
++          } else if (Number((p.guStock || {})[_nm] || 0) >= _need) {
++            p.guStock[_nm] = Number(p.guStock[_nm]) - _need;
++          }
++        }
++        const _outGu = [];
++        for (const _x of _back) {
++          const _q = Math.max(1, Number(_x.q) || 1);
++          for (let _i = 0; _i < _q; _i++) { grantGu(p, _x.n, '拆解'); _outGu.push(_x.n); }
++        }
++        p.inventory = p.inventory || {};
++        for (const _m of _giveMats) p.inventory[_m] = (Number(p.inventory[_m]) || 0) + 1;
++        const _say = '拆解【' + _tgt + '】→ ' + _outGu.join('、')
++          + (_giveMats.length ? '；材料返还 ' + _giveMats.length + '/' + _allMats.length + ' 种' : '；无材料返还');
++        log(p, _say);
++        client.send({ type: 'toast', ms: 5800, msg: _say });
++        savePlayer(p); push(p); break;
++      }
+       const mode = msg.mode === 'refine' ? 'refine' : 'create';
+       const rid = String(msg.recipe_id || '');
+@@ -2829,4 +3081,72 @@ function handle(client, msg) {
+     }
+ 
++    // ===== v0.5.35：山寨蛊铺（本寨流派 × 1~3 转，全部上架） =====
++    case 'gu_shop_buy': {
++      if (!need(client, tileOf(p) === '商铺', '不在商铺')) break;
++      const shop = villageGuShopOf(p);
++      const name = String(msg.item || '');
++      const it = shop.list.find(x => x.名称 === name);
++      if (!need(client, it, '本寨蛊铺没有这只蛊')) break;
++      if (!need(client, p.stones >= it.价, '元石不足（需 ' + it.价 + '，现有 ' + p.stones + '）')) break;
++      p.stones -= it.价;
++      grantGu(p, name, '商铺');
++      log(p, '本寨蛊铺买入【' + name + '】' + it.转数 + '转 −' + it.价 + ' 元石');
++      savePlayer(p); push(p); break;
++    }
++
++    // ===== v0.5.35：行商（材料不限量 · 蛊每样每年只一只） =====
++    case 'peddler_buy': {
++      const site = peddlerSiteOf(p);
++      if (!need(client, site, '不在此行商摊前')) break;
++      const pd = ensurePeddlers();
++      const st = pd.stock[site.id] || { mats: [], gus: [] };
++      const name = String(msg.item || ''), qty = E.clamp(parseInt(msg.qty, 10) || 1, 1, CFG.QTY_MAX_BUY);
++      if (msg.kind === 'gu') {
++        const it = st.gus.find(x => x.名称 === name);
++        if (!need(client, it, '行商没有这只蛊')) break;
++        if (!need(client, !it.售罄, '这只已经被买走了，等明年再来')) break;
++        if (!need(client, p.stones >= it.价, '元石不足（需 ' + it.价 + '）')) break;
++        p.stones -= it.价;
++        grantGu(p, name, '行商');
++        it.售罄 = true; persistWorld();
++        log(p, '行商【' + site.名称 + '】买入【' + name + '】' + it.转数 + '转 −' + it.价 + ' 元石');
++      } else {
++        const it = st.mats.find(x => x.名称 === name);
++        if (!need(client, it, '行商没有这种材料')) break;
++        const total = it.价 * qty;
++        if (!need(client, p.stones >= total, '元石不足（需 ' + total + '）')) break;
++        p.stones -= total;
++        p.inventory[name] = (p.inventory[name] || 0) + qty;
++        log(p, '行商【' + site.名称 + '】买入 ' + name + ' ×' + qty + '，付 ' + total + ' 元石');
++      }
++      savePlayer(p); push(p); break;
++    }
++
++    // ===== v0.5.35：赌石（五档 · 5% 开蛊 · 其余材料或退元石） =====
++    case 'gamble_open': {
++      const gz = gambleHere(p);
++      if (!need(client, gz, '不在赌石场')) break;
++      const key = String(msg.tier || '');
++      const tier = (SHOP35.GAMBLE_TIERS || []).find(x => x.key === key);
++      if (!need(client, tier, '没有这种赌石')) break;
++      if (!need(client, p.stones >= tier.价, '元石不足（需 ' + tier.价 + '，现有 ' + p.stones + '）')) break;
++      p.stones -= tier.价;
++      const r = gambleRoll(tier);
++      let txt = '';
++      if (r.kind === 'gu' && r.gu) {
++        grantGu(p, r.gu.名称, '赌石');
++        txt = '开出【' + r.gu.名称 + '】' + tier.转 + '转蛊！';
++      } else if (r.kind === 'mat') {
++        r.mats.forEach(m => { p.inventory[m.名称] = (p.inventory[m.名称] || 0) + m.数量; });
++        txt = '开出材料 ' + r.mats.map(m => m.名称 + '×' + m.数量).join('、');
++      } else {
++        p.stones += r.stones;
++        txt = '切垮了，只回本 ' + r.stones + ' 元石';
++      }
++      log(p, '解【' + tier.key + '】赌石：' + txt);
++      client.send({ type: 'gamble_result', tier: tier.key, 转: tier.转, result: r, text: txt });
++      savePlayer(p); push(p); break;
++    }
++
+     // ===== 酒肆：买酒在商铺弹窗里走 shop_trade('青竹酒')；这里只管饮用 =====
+     case 'drink': {
+@@ -3162,6 +3482,6 @@ function handle(client, msg) {
+       raw.filter(n => E.guDamaged({ damagedGu: p.damagedGu, worldDays: WORLD.days }, n))
+         .forEach(n => log(p, '【' + n + '】处于损伤期，效果不生效、不可使用'));
+-      rawAll.filter(n => E.GU_SKILLS[n] && (p.zhenyuan < guZyCost(n)))
+-        .forEach(n => log(p, '【' + n + '】需 ' + guZyCost(n) + ' 点真元，当前真元 ' +
++      rawAll.filter(n => E.GU_SKILLS[n] && (p.zhenyuan < guZyCost(n, p.zhuan)))
++        .forEach(n => log(p, '【' + n + '】需 ' + guZyCost(n, p.zhuan) + ' 点真元，当前真元 ' +
+           Math.round(p.zhenyuan) + '，这次放不出（真元不足会跳过，调息或打坐可回真元）'));
+       rawAll.filter(n => E.GU_SKILLS[n] &&
+@@ -3464,4 +3784,15 @@ function handle(client, msg) {
+       const text = String(msg.text == null ? '' : msg.text).trim().slice(0, 120);
+       if (!need(client, text, '消息不能为空')) break;
++      /* v0.5.33 纸鹤蛊：世界频道每人免费 50 条，之后每发一条耗一只纸鹤蛊 */
++      if (p.freeChat == null) p.freeChat = 50;
++      if (Number(p.freeChat) > 0) {
++        p.freeChat = Number(p.freeChat) - 1;
++      } else {
++        const _yh = (p.bag || []).filter(x => x === '纸鹤蛊').length;
++        if (!need(client, _yh > 0, '世界频道免费发言 50 条已用完，需要消耗一只【纸鹤蛊】才能继续发言')) break;
++        let _l = 1;
++        p.bag = (p.bag || []).filter(n => { if (n === '纸鹤蛊' && _l > 0) { _l--; return false; } return true; });
++        log(p, '世界频道发言消耗一只【纸鹤蛊】');
++      }
+       const item = { from: p.accountId, nick: p.nick, text, days: WORLD.days };
+       WORLD.worldChat = (WORLD.worldChat || []).concat(item).slice(-120);
+@@ -3703,5 +4034,11 @@ function handle(client, msg) {
+         count: list.length, schools: E.codexSchools(pool),
+         items: list.map(g => ({ 名称: g.名称, 转数: g.转数, 流派: g.流派 || null,
+-          转数原文: g.转数原文 || null, 仙蛊: !!g.仙蛊, 不可获得: !!g.不可获得,
++          转数范围: g.转数范围 || null, 系列: g.系列 || null,
++          // v0.5.30：真元与实际次数（标准见《设定_蛊虫数值与图鉴标准.md》）
++          真元: (g.真元 != null ? g.真元 : null),
++          真元说明: g.真元说明 || null,
++          转数原文: g.转数范围
++            ? ((g.转数原文 || (g.转数 + '转')) + '（本系列 ' + g.转数范围 + ' 转）')
++            : (g.转数原文 || null), 仙蛊: !!g.仙蛊, 不可获得: !!g.不可获得,
+           外观描述: g.外观描述 || '',
+           描述: g.机制陈述 || '作用原文未给出 · 待校订',   // 阶段2g：已按战斗表效果原文补全
+@@ -3914,12 +4251,11 @@ function handle(client, msg) {
+           msg: '【血瑰蛊】生效：最大生命永久 +10%（现 ' + p.hpMax + '）' });
+       }
+-      // ② 舍利蛊：同转限一次，提升一个小阶，不升转
++      // ② 舍利蛊：同转可连续使用至该转巅峰（原著「连用3只青铜舍利蛊即入一转巅峰」），只升小阶、不升转
+       if (Number(gv.限转) > 0) {
+         const z = Number(gv.限转);
+         if (!need(client, p.zhuan === z, '【' + gn + '】只对 ' + z + ' 转蛊师有效（当前 ' + p.zhuan + ' 转）')) break;
+         p.sariUsed = p.sariUsed || {};
+-        if (!need(client, !p.sariUsed[z], z + ' 转已经用过舍利蛊（每转限一次）')) break;
+         if (!need(client, (Number(p.xiao) || 0) < MAX_XIAO, '已是 ' + z + ' 转巅峰：舍利蛊只升小阶、不能升转')) break;
+-        p.sariUsed[z] = 1; done = true;
++        p.sariUsed[z] = (Number(p.sariUsed[z]) || 0) + 1; done = true;
+         p.xiao = (Number(p.xiao) || 0) + 1;
+         p.exp = 0; p.expNeed = E.winExpOf(p.zhuan, p.xiao);
+@@ -3929,4 +4265,37 @@ function handle(client, msg) {
+           msg: '【' + gn + '】生效：' + E.realmName(p.zhuan, p.xiao) + '（舍利蛊不升转）' });
+       }
++      // ③b 书虫：抄录最近一次成功合炼 → 手抄配方（可交易）
++      if (Number(gv.记录配方) > 0) {
++        const lc = p.lastCraft;
++        if (!need(client, lc && lc.产物, '没有可抄的合炼：先用玉盘合炼成功一次，再来喂书虫')) break;
++        const nm = '手抄配方·' + String(lc.产物).replace(/^变异·/, '');
++        p.recipeScrolls = p.recipeScrolls || {};
++        if (!need(client, !p.recipeScrolls[nm], '【' + nm + '】已经抄过了，同一份配方只抄一份')) break;
++        p.recipeScrolls[nm] = { 产物: lc.原产物 || lc.产物, 投入: lc.投入 || [],
++          结果: lc.结果 || '', 日: lc.日 || 1, 抄录者: p.nick, 抄录日: WORLD.days };
++        p.inventory = p.inventory || {};
++        p.inventory[nm] = (Number(p.inventory[nm]) || 0) + 1;
++        done = true;
++        log(p, '书虫抄成【' + nm + '】· 可交易、可挂摊');
++        client.send({ type: 'toast', ms: 5200,
++          msg: '书虫记下了这次合炼：【' + nm + '】已放进背包，可交易给别的蛊师' });
++      }
++      // ③ 永久力量型（棕熊本力 / 十斤·一钧·十钧之力）：一次性吞服，力量永久 +N，不占战斗回合
++      if (Number(gv.永久力量) > 0) {
++        const add = Number(gv.永久力量) || 0;
++        const cap = Number(gv.力量上限) || 0;
++        p.powerBonusBy = p.powerBonusBy || {};
++        const cur = Number(p.powerBonusBy[gn]) || 0;
++        if (cap > 0 && cur >= cap) { need(client, false, '【' + gn + '】这类蛊的力量成长已到上限 +' + cap + '，再吞也不会涨了'); break; }
++        const real = cap > 0 ? Math.min(add, cap - cur) : add;
++        p.powerBonusBy[gn] = cur + real;
++        p.powerBonus = (Number(p.powerBonus) || 0) + real;
++        done = true;
++        recalcStats(p);
++        const capTxt = cap > 0 ? '（此类累计 ' + p.powerBonusBy[gn] + '/' + cap + '）' : '';
++        log(p, '使用【' + gn + '】→ 力量永久 +' + real + '，总计 +' + p.powerBonus + capTxt + '，现 ' + p.power + '）');
++        client.send({ type: 'toast', ms: 4400,
++          msg: '【' + gn + '】生效：力量永久 +' + real + capTxt + '，当前力量 ' + p.power });
++      }
+       if (!need(client, done, '【' + gn + '】没有可结算的效果')) break;
+       p.bag = (p.bag || []).filter(x => x !== gn);
+@@ -3994,5 +4363,5 @@ function handle(client, msg) {
+         const stk = { zhenyuan: s.zy[you], zhenyuanMax: s.zyMax[you], cooldowns: s.cd[you],
+           buffs: s.buffs[you], wet: s.wet[you], hots: s.hots[you],
+-          power: s.power[you], wineUntilDays: 0 };
++          power: s.power[you], wineUntilDays: 0, zhuan: p.zhuan };
+         const res = castKillmove({ units: [us[mi], us[oi]], player: stk, worldDays: WORLD.days }, km, p);
+         s.zy[you] = stk.zhenyuan;
+@@ -4019,5 +4388,5 @@ function handle(client, msg) {
+       const st = { zhenyuan: s.zy[you], zhenyuanMax: s.zyMax[you], cooldowns: s.cd[you],
+         buffs: s.buffs[you], wet: s.wet[you], hots: s.hots[you],
+-        power: s.power[you], wineUntilDays: 0,
++        power: s.power[you], wineUntilDays: 0, zhuan: p.zhuan,
+         equipped: p.equipped || [], worldDays: WORLD.days };   // v0.4.11：切磋同口径吃空窍被动
+       // 3k：切磋同口径，先蛊后普攻
+@@ -4326,14 +4695,17 @@ function finishBattle(p, win) {
+       const gd = pr.蛊虫掉落;
+       if (gd && rng() < gd.概率) {
+-        const known = !!GU_BY_NAME[gd.蛊名];
++        // v0.5.27：先按玩家转数落档——多转系列（驭兽蛊/奴隶蛊 1~5）取不超玩家的最高档，
++        // 保证战斗掉落拿到的蛊玩家当转就能用，不会掉出高转用不了的东西
++        const gName = turnFitName(p, gd.蛊名);
++        const known = !!(GU_BY_NAME[gName] || E.guRankOf(gName) != null);
+         if (known) {
+-          grantGu(p, gd.蛊名, '掉落');   // A13/B17：外来蛊先炼化，空窍满放背包
+-          if (isSecret) secretLootAdd(p, { gus: [gd.蛊名] });
+-          log(p, '掉落蛊虫【' + gd.蛊名 + '】（' + Math.round(gd.概率 * 100) + '%）');
+-        } else if (!known) {
++          grantGu(p, gName, '掉落');   // A13/B17：外来蛊先炼化，空窍满放背包
++          if (isSecret) secretLootAdd(p, { gus: [gName] });
++          log(p, '掉落蛊虫【' + gName + '】（' + Math.round(gd.概率 * 100) + '%）');
++        } else {
+           // 跨转掉落：按「未炼化的蛊卵／合炼材料」入库，达到对应转数后启用
+           p.guEggs = p.guEggs || [];
+-          p.guEggs.push(gd.蛊名);
+-          log(p, '获得未炼化的蛊卵【' + gd.蛊名 + '】（' + Math.round(gd.概率 * 100) +
++          p.guEggs.push(gName);
++          log(p, '获得未炼化的蛊卵【' + gName + '】（' + Math.round(gd.概率 * 100) +
+             '%）· 达对应转数后启用');
+         }
+@@ -4554,4 +4926,9 @@ function worldTick() {
+   }
+ 
++  // 行商：每游戏年换一次货（world scope）。和功绩商店同频检查，年份不对就整批重生成。
++  try {
++    const yNow = peddlerYearOf(WORLD.days);
++    if (!WORLD.peddlers || WORLD.peddlers.year !== yNow) ensurePeddlers();
++  } catch (e) { console.warn('[world] 行商换货失败：', e.message); }
+   // 功绩商店：每游戏月 5 号整月刷新一次（world scope）
+   const dp = E.dateParts(WORLD.days);

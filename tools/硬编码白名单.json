@@ -1,0 +1,35 @@
+{
+  "note": "soft 级命中多为 base 区旧 fallback 或内容数据（配方表、合成权重、数值抖动），契约不许改 base 区，登记备查；hard 级规则必须 0 命中。",
+  "files": [
+    {
+      "file": "client.html",
+      "rule": "虚弱系数 0.85 残留",
+      "note": "weakMul() 兜底默认 0.85：cfg.tuning 缺失时的保守兜底，正常口径来自服务端调参表；六份 client.html 同源"
+    },
+    {
+      "file": "青茅山.html",
+      "rule": "虚弱系数 0.85 残留",
+      "note": "同 client.html 的 weakMul 兜底；青茅山.html 是第七份同源镜像"
+    },
+    {
+      "file": "engine.js",
+      "rule": "虚弱系数 0.85 残留",
+      "note": "0.85 出现在配方/材料内容数据行，属 L3 内容数据，不是虚弱伤害系数"
+    },
+    {
+      "file": "engine.js",
+      "rule": "闪避/潮湿等 0.30·0.05 残留",
+      "note": "refineBonus 缺省 0.30 是炼蛊补正默认值，属内容/机制默认，非闪避基础 0.30"
+    },
+    {
+      "file": "client.html",
+      "rule": "闪避/潮湿等 0.30·0.05 残留",
+      "note": "foreignMaxCompound 0.30 与 jitter 抖动幅度 0.30，属 base 区合成规则/UI 数值，非战斗闪避"
+    },
+    {
+      "file": "青茅山.html",
+      "rule": "闪避/潮湿等 0.30·0.05 残留",
+      "note": "同 client.html，第七份同源镜像"
+    }
+  ]
+}

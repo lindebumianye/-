@@ -1,0 +1,12 @@
+const fs = require('fs');
+const s = fs.readFileSync('E:/安卓工程/engine.js', 'utf8');
+let i = s.indexOf('function equipPassiveOf');
+console.log('=== equipPassiveOf ===');
+console.log(s.slice(i, i + 2100));
+console.log('\n=== recalcUnit 里 pas 的用法 ===');
+let j = s.indexOf('equipPassiveOf((player && player.equipped)');
+console.log(s.slice(Math.max(0, j - 500), j + 1400));
+console.log('\n=== GU_EQUIP 定义 ===');
+let k = s.indexOf('GU_EQUIP =');
+console.log('位置 ' + k);
+console.log(s.slice(k, k + 700));

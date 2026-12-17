@@ -1,0 +1,3 @@
+{"v":2,"day":"2026-12-12","ts":1797016478253,"kind":"legacy_observe","count":1,"types":[["hello",1]],"prev_hash":"0000000000000000000000000000000000000000000000000000000000000000"}
+{"v":2,"day":"2026-12-12","ts":1797016521267,"kind":"legacy_observe","count":1,"types":[["hello",1]],"prev_hash":"0564cc14daf3bd357dc1ebf9b37055e1f9c0b5379b730b282b9a07b9d1ee95aa"}
+{"v":2,"day":"2026-12-12","ts":1797016548113,"kind":"legacy_observe","count":1,"types":[["hello",1]],"prev_hash":"b070d69a5f6cc66c050a76d1a3c746ecee089d008541c4d1662b8b49c3c4ccc8"}
