@@ -319,7 +319,12 @@ public class MainActivity extends Activity {
             if (minNative > BuildConfig.VERSION_CODE) { setStatus("本壳版本过旧，跳过热更"); return; }
             String ver = o.getString("version");
             String applied0 = prefs.getString(K_APPLIED, "");
-            if (ver.equals(applied0)) { setStatus("已是最新 " + ver); return; }
+            if (ver.equals(applied0)) {
+                /* v0.6.3（待办 1）：能走到这里说明当前热更版本是活的且没有新包，
+                   顺手清掉遗留的「待验证」标记，避免下次冷启动被 loadGame 误判为崩过。 */
+                if (prefs.getBoolean(K_PENDING, false)) prefs.edit().putBoolean(K_PENDING, false).apply();
+                setStatus("已是最新 " + ver); return;
+            }
             // D 档：热更不得把 APK 内置的新前端降级成旧版
             // v0.3.1 修复：原实现只比最后一段数字（patchNum），v0.2.1 的 1 > v0.3.0 的 0，
             // 于是「内置 v0.3.0 + 线上挂 v0.2.1」会被判成可升级，热更直接盖掉 APK 内置的新前端。
@@ -639,6 +644,32 @@ public class MainActivity extends Activity {
     }
 
     private final class LocalClient extends WebViewClient {
+        /* v0.6.3（待办 1）：把「页面 1.8 秒内自报健康才清 pending_verify」改成
+           「页面确实加载完成且前端脚本跑起来」即清标记。玩家在自报窗口内切走/杀进程，
+           下次冷启动不再把 current/ 整目录删掉、清 applied 并重下全量包。
+           仍保留 hotfixHealthy() 作为快速通道；这里用 QM_GROUND 判据兜底，
+           真正 JS 全崩的坏包不会误判为健康。 */
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            if (!prefs.getBoolean(K_PENDING, false)) return;
+            String applied = prefs.getString(K_APPLIED, "");
+            if (applied.isEmpty() || !applied.equals(hotfixVersion)) return;
+            view.postDelayed(() -> {
+                if (!prefs.getBoolean(K_PENDING, false)) return;
+                try {
+                    view.evaluateJavascript(
+                        "(function(){try{return document.readyState==='complete'&&"
+                        + "!!(window.QM_GROUND&&window.QM_GROUND.redrawAll)?'1':'0'}catch(e){return '0'}})()",
+                        val -> {
+                            if (val != null && val.contains("1")
+                                    && prefs.getBoolean(K_PENDING, false)) {
+                                prefs.edit().putBoolean(K_PENDING, false).apply();
+                            }
+                        });
+                } catch (Exception ignored) { }
+            }, 900);
+        }
+
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
             Uri u = req.getUrl();

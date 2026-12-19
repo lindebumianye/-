@@ -1,0 +1,13 @@
+<style id="qmBtlTabs">
+/* QM_BTL_TABS_BEGIN */
+/* 战斗操作页「标签置底 + 内容在上」覆盖层 · 程基岩 / battle-tabs 任务 #22
+   - 叠在 #qmBtlDiag2 之后、</body> 之前；只用 flex order 对调 #qm3aLeft 内两个直接子元素
+   - 不改 DOM / JS / 背景 / 边框 / 颜色 / 配图；#fightCardTail 四个按钮原地不动
+   - 全部选择器前缀 html body.qm-battle + !important；回滚只需删本小块
+   - 目标：#actPanel（操作内容）order:1 在上；.qm3a-tabs（战斗/调息/背包/逃跑）order:2 在下
+   - #track 为 display:none、.bt-log 已被 qm3bJs 搬入 #qm3bLog，均非 #qm3aLeft 可见直接子元素
+*/
+html body.qm-battle #qm3aLeft>#actPanel{order:1 !important}
+html body.qm-battle #qm3aLeft>.qm3a-tabs{order:2 !important}
+/* QM_BTL_TABS_END */
+</style>

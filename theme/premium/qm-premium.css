@@ -1,0 +1,278 @@
+/* ===== QM_PREMIUM_BEGIN ===== */
+/* ============================================================
+   QM PREMIUM SKIN · 暗黑质感 + 国风点缀
+   作用域 html[data-qm-skin="premium"]，纯覆盖层。
+   纪律：不改定位/尺寸/z-index/层级；只改字体、颜色、边框质感、背景层次。
+   依赖：theme/fonts/QM_SerifSC.woff2（思源宋体子集 2660 字，开源 SIL OFL）
+   ============================================================ */
+
+@font-face{
+  font-family:'QM Serif';
+  src:url('../fonts/QM_SerifSC.woff2') format('woff2');
+  font-weight:400 900;
+  font-display:swap;
+}
+
+html[data-qm-skin="premium"]{
+  --p-bg:#0a0c0e;          --p-panel:#14171a;       --p-panel-2:#191d20;
+  --p-panel-3:#1f2427;     --p-ink:#e8e2d2;         --p-ink-dim:#9a9484;
+  --p-ink-faint:#6b675d;   --p-line:#3a3529;        --p-line-hi:#6b5b38;
+  --p-gold:#c8a961;        --p-gold-hi:#f0d98f;     --p-gold-lo:#8a7440;
+  --p-jade:#6f9c8f;        --p-cinnabar:#a8493c;    --p-font:'QM Serif','Songti SC','Noto Serif SC',serif;
+}
+
+/* —— 全局字体：正文宋体，中文观感质变的第一杠杆 —— */
+html[data-qm-skin="premium"] body,
+html[data-qm-skin="premium"] input,
+html[data-qm-skin="premium"] select,
+html[data-qm-skin="premium"] button{
+  font-family:var(--p-font)!important;
+  color:var(--p-ink);
+  letter-spacing:.3px;
+}
+
+/* —— 页面底：极暗墨色 + 远山剪影 + 云雾，去掉纯黑板感 —— */
+html[data-qm-skin="premium"],
+html[data-qm-skin="premium"] body{
+  background-color:var(--p-bg)!important;
+  background-image:
+    radial-gradient(ellipse 120% 55% at 50% 100%,rgba(111,156,143,.08),transparent 65%),
+    linear-gradient(178deg,transparent 0%,transparent 58%,rgba(20,26,28,.9) 78%,#0a0c0e 100%),
+    radial-gradient(ellipse at 50% -10%,#1b1e20 0%,#0a0c0e 60%)!important;
+  background-attachment:fixed!important;
+}
+/* 远山剪影：用 body::before 画层叠山形，纯 CSS 无图片 */
+html[data-qm-skin="premium"] body::before{
+  content:'';position:fixed;left:0;right:0;bottom:0;height:42vh;
+  pointer-events:none;z-index:0;opacity:.5;
+  background:
+    linear-gradient(135deg,transparent 33%,#12171a 33.5%,#12171a 66%,transparent 66.5%) 0 0/38vw 100%,
+    linear-gradient(45deg,transparent 33%,#0f1417 33.5%,#0f1417 66%,transparent 66.5%) 12vw 4vh/46vw 100%,
+    linear-gradient(135deg,transparent 40%,#0d1114 40.5%,#0d1114 60%,transparent 60.5%) 30vw 0/34vw 100%;
+  background-repeat:no-repeat;
+  -webkit-mask-image:linear-gradient(to top,#000 30%,transparent 100%);
+  mask-image:linear-gradient(to top,#000 30%,transparent 100%);
+}
+html[data-qm-skin="premium"] body::after{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:radial-gradient(ellipse 70% 24% at 50% 30%,rgba(200,169,97,.05),transparent 70%);
+}
+
+/* —— 标题：宋体 + 字距 + 底部金线，国风题头 —— */
+html[data-qm-skin="premium"] h1{
+  font-family:var(--p-font)!important;
+  color:var(--p-gold-hi)!important;
+  font-size:22px!important;
+  letter-spacing:10px!important;
+  font-weight:500!important;
+  text-shadow:0 0 18px rgba(200,169,97,.25);
+  padding-bottom:8px;
+  border-bottom:1px solid var(--p-line);
+  position:relative;
+}
+html[data-qm-skin="premium"] h1::after{
+  content:'';position:absolute;left:50%;bottom:-3px;transform:translateX(-50%);
+  width:56px;height:2px;background:var(--p-gold);box-shadow:0 0 8px var(--p-gold);
+}
+html[data-qm-skin="premium"] h2{
+  font-family:var(--p-font)!important;
+  color:var(--p-gold)!important;
+  letter-spacing:3px!important;
+  font-weight:500!important;
+}
+
+/* —— 面板：玉石层次 + 双线描边 + 内高光，替代扁平灰块 —— */
+html[data-qm-skin="premium"] .card,
+html[data-qm-skin="premium"] .mbox,
+html[data-qm-skin="premium"] #login,
+html[data-qm-skin="premium"] #mBody,
+html[data-qm-skin="premium"] .tpanel,
+html[data-qm-skin="premium"] .bcard,
+html[data-qm-skin="premium"] .res,
+html[data-qm-skin="premium"] #chatCard,
+html[data-qm-skin="premium"] #miniWrap,
+html[data-qm-skin="premium"] #tilebar,
+html[data-qm-skin="premium"] #fightCard,
+html[data-qm-skin="premium"] .st-panel,
+html[data-qm-skin="premium"] .st-exchange,
+html[data-qm-skin="premium"] .st-modal{
+  background:linear-gradient(160deg,var(--p-panel-2),var(--p-panel) 55%,#101315)!important;
+  border:1px solid var(--p-line)!important;
+  border-radius:10px!important;
+  box-shadow:0 2px 14px rgba(0,0,0,.6),inset 0 1px 0 rgba(240,217,143,.07)!important;
+  color:var(--p-ink)!important;
+}
+
+/* —— 按钮：暗金描边 + 悬停发光，去除网页默认扁平胶囊 —— */
+html[data-qm-skin="premium"] .btn,
+html[data-qm-skin="premium"] .mini,
+html[data-qm-skin="premium"] .seg button{
+  font-family:var(--p-font)!important;
+  background:linear-gradient(180deg,#22261f,#181c18)!important;
+  border:1px solid var(--p-gold-lo)!important;
+  color:var(--p-gold-hi)!important;
+  letter-spacing:3px!important;
+  border-radius:6px!important;
+  box-shadow:inset 0 1px 0 rgba(240,217,143,.12),0 1px 3px rgba(0,0,0,.5)!important;
+  transition:border-color .15s,box-shadow .15s;
+}
+html[data-qm-skin="premium"] .btn:hover,
+html[data-qm-skin="premium"] .mini:hover{
+  border-color:var(--p-gold)!important;
+  box-shadow:inset 0 1px 0 rgba(240,217,143,.2),0 0 12px rgba(200,169,97,.28)!important;
+}
+
+/* —— 输入框：墨色凹陷 —— */
+html[data-qm-skin="premium"] input,
+html[data-qm-skin="premium"] select{
+  background:#0d1012!important;
+  border:1px solid var(--p-line)!important;
+  color:var(--p-ink)!important;
+  border-radius:5px!important;
+  box-shadow:inset 0 1px 4px rgba(0,0,0,.6)!important;
+}
+html[data-qm-skin="premium"] input:focus,
+html[data-qm-skin="premium"] select:focus{
+  border-color:var(--p-gold-lo)!important;
+  outline:none!important;
+}
+
+/* —— 说明小字：提高可读性，去掉网页灰 —— */
+html[data-qm-skin="premium"] .kv,
+html[data-qm-skin="premium"] .lb,
+html[data-qm-skin="premium"] .sub{
+  color:var(--p-ink-dim)!important;
+  line-height:1.9!important;
+}
+html[data-qm-skin="premium"] .kv b{color:var(--p-gold)!important}
+
+/* —— 地图格子：保留分类色，加内高光与细缝，弱化表格感 —— */
+html[data-qm-skin="premium"] #mapGrid .tile{
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05)!important;
+  border-radius:3px!important;
+  font-family:var(--p-font)!important;
+}
+
+/* —— 登录框：玉牌质感 + 顶部朱印 + 四角描金 —— */
+html[data-qm-skin="premium"] #login{
+  position:relative;
+  padding:20px 22px!important;
+  border:1px solid var(--p-line-hi)!important;
+  background:
+    linear-gradient(160deg,rgba(31,36,39,.96),rgba(16,19,21,.98))!important;
+  box-shadow:
+    0 8px 40px rgba(0,0,0,.7),
+    0 0 0 1px rgba(200,169,97,.08),
+    inset 0 1px 0 rgba(240,217,143,.14),
+    inset 0 0 60px rgba(111,156,143,.04)!important;
+}
+html[data-qm-skin="premium"] #login::before{
+  content:'';position:absolute;inset:5px;pointer-events:none;
+  border:1px solid rgba(200,169,97,.16);border-radius:6px;
+}
+/* 国风点缀：登录题头加朱红印章 */
+html[data-qm-skin="premium"] #login h2{
+  font-size:17px!important;
+  padding-bottom:10px;
+  margin-bottom:14px!important;
+  border-bottom:1px solid var(--p-line);
+}
+html[data-qm-skin="premium"] #login h2::before{
+  content:'蛊';
+  display:inline-block;
+  width:22px;height:22px;line-height:22px;
+  margin-right:9px;
+  font-size:13px;
+  text-align:center;
+  color:#f2e6d8;
+  background:var(--p-cinnabar);
+  border-radius:3px;
+  vertical-align:-4px;
+  box-shadow:0 0 10px rgba(168,73,60,.5);
+}
+/* 字段标签：小字题头，加金色竖线 */
+html[data-qm-skin="premium"] #login .lb{
+  display:block;margin-top:9px;margin-bottom:3px;
+  padding-left:7px;border-left:2px solid var(--p-gold-lo);
+  color:var(--p-gold)!important;font-size:11px!important;letter-spacing:1px;
+}
+/* 登录主按钮更醒目 */
+html[data-qm-skin="premium"] #login #connect{
+  background:linear-gradient(180deg,#2a2f24,#1b2019)!important;
+  border-color:var(--p-gold)!important;
+  font-size:14px!important;letter-spacing:6px!important;
+  box-shadow:inset 0 1px 0 rgba(240,217,143,.25),0 0 16px rgba(200,169,97,.2)!important;
+}
+
+/* ============================================================
+   全局扩展：战斗 / 世界面板 / 标签 / 滚动条 / 图鉴
+   ============================================================ */
+
+/* 标签页：暗金下划线式，去掉网页按钮感 */
+html[data-qm-skin="premium"] .tabs button,
+html[data-qm-skin="premium"] .qm3a-tabs button{
+  font-family:var(--p-font)!important;
+  background:transparent!important;
+  border:1px solid transparent!important;
+  border-bottom-color:var(--p-line)!important;
+  color:var(--p-ink-dim)!important;
+  border-radius:3px 3px 0 0!important;
+  padding:6px 12px!important;
+  letter-spacing:1px;
+}
+html[data-qm-skin="premium"] .tabs button[aria-selected="true"],
+html[data-qm-skin="premium"] .tabs button.active,
+html[data-qm-skin="premium"] .qm3a-tabs button[aria-pressed="true"]{
+  color:var(--p-gold-hi)!important;
+  border-bottom-color:var(--p-gold)!important;
+  background:linear-gradient(180deg,transparent,rgba(200,169,97,.08))!important;
+}
+
+/* 世界面板小卡：玉石底 + 细描边 */
+html[data-qm-skin="premium"] #world .g3>.card,
+html[data-qm-skin="premium"] #vWorld .g3>.card,
+html[data-qm-skin="premium"] .bcard{
+  background:linear-gradient(155deg,var(--p-panel-2),var(--p-panel))!important;
+  border:1px solid var(--p-line)!important;
+  box-shadow:inset 0 1px 0 rgba(240,217,143,.06)!important;
+}
+
+/* 战斗卡：更深的墨底，突出金框 */
+html[data-qm-skin="premium"] #fightCard{
+  background:linear-gradient(160deg,#0e1214,var(--p-bg))!important;
+  font-family:var(--p-font)!important;
+}
+html[data-qm-skin="premium"] #fightCard>h2{
+  font-family:var(--p-font)!important;
+  color:var(--p-gold-hi)!important;
+  letter-spacing:4px!important;
+  border-bottom:1px solid var(--p-line);
+  padding-bottom:8px;
+}
+
+/* 图鉴格：细金边，宋体名 */
+html[data-qm-skin="premium"] #codexGrid .cell,
+html[data-qm-skin="premium"] .qm-codex .cell{
+  font-family:var(--p-font)!important;
+  border-color:var(--p-line)!important;
+}
+
+/* 滚动条：暗金细轨，替代系统灰 */
+html[data-qm-skin="premium"] ::-webkit-scrollbar{width:8px;height:8px}
+html[data-qm-skin="premium"] ::-webkit-scrollbar-track{background:rgba(10,12,14,.6)}
+html[data-qm-skin="premium"] ::-webkit-scrollbar-thumb{
+  background:linear-gradient(180deg,var(--p-gold-lo),#4a4028);
+  border-radius:4px;border:1px solid var(--p-bg);
+}
+html[data-qm-skin="premium"] ::-webkit-scrollbar-thumb:hover{background:var(--p-gold)}
+
+/* 通用小标题/数值：宋体，金/玉分色 */
+html[data-qm-skin="premium"] h3,
+html[data-qm-skin="premium"] .title{
+  font-family:var(--p-font)!important;
+  color:var(--p-gold)!important;font-weight:500!important;letter-spacing:2px;
+}
+html[data-qm-skin="premium"] .green,html[data-qm-skin="premium"] .ok{color:var(--p-jade)!important}
+html[data-qm-skin="premium"] .red,html[data-qm-skin="premium"] .danger{color:var(--p-cinnabar)!important}
+
+/* ===== QM_PREMIUM_END ===== */

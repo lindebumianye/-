@@ -67,6 +67,15 @@ CFG.REST_HP = TUNING.经济.打坐.血;
 CFG.REST_ZY = TUNING.经济.打坐.真元;
 const ws = require('./ws.js');
 const store = require('./store.js').open(process.env.DB || path.join(__dirname, 'data', 'qingmao.db'));
+// v0.6.x 容量：worldTick 每秒只需要 account_id，走专用轻量查询，
+// 避免 store.allPlayers() 把全库存档 SELECT + JSON.parse 一遍（压测报告 §三②，300 人约 2.76MB/秒）。
+// 其余调用点（自创蛊注入 / 胜场榜）仍需要 snapshot，保留 store.allPlayers() 不动。
+function allPlayerIds() {
+  if (typeof store.allPlayerIds === 'function') return store.allPlayerIds();
+  if (store.db && typeof store.db.prepare === 'function')
+    return store.db.prepare('SELECT account_id FROM players').all().map(r => r.account_id);
+  return store.allPlayers().map(r => r.account_id);
+}
 // ===== v0.1.3 / C-1：L1 协议地基 + L0 埋点聚合（零外部依赖）=====
 // 老帧不带 net_seq → 完全走原路径；新帧只是附加字段，不切强制更新。
 const NET = require('./netlayer.js').init({
@@ -169,6 +178,51 @@ try {
   MAT_GRADE = _mg.材料 || {};
   console.log('[蛊仙传] 材料分级载入：' + Object.keys(MAT_GRADE).length + ' 种');
 } catch (e) { console.log('[蛊仙传] 材料总表.json 未就位，掉落分级关闭'); }
+/* Task #3：材料旧名→正名读侧归一（数据文件驱动，不改配方、不迁移存档）
+   一对一用于酒类/香料等正名；组别名用于 HL003「任意九颗兽王眼」泛称→具体组。 */
+let MAT_ALIAS_PAIRS = {}, MAT_ALIAS_GROUPS = [];
+try {
+  const _alias = JSON.parse(fs.readFileSync(path.join(ROOT, '材料别名表.json'), 'utf8').replace(/^\uFEFF/, ''));
+  MAT_ALIAS_PAIRS = _alias.一对一 || {};
+  MAT_ALIAS_GROUPS = _alias.组 || [];
+  console.log('[蛊仙传] 材料别名载入：一对一 ' + Object.keys(MAT_ALIAS_PAIRS).length + ' 条 / 组 ' + MAT_ALIAS_GROUPS.length + ' 条');
+} catch (e) { console.log('[蛊仙传] 材料别名表.json 未就位，读侧归一关闭'); }
+function canonMatName(n) {
+  const s = String(n == null ? '' : n);
+  if (MAT_ALIAS_PAIRS[s]) return MAT_ALIAS_PAIRS[s];
+  for (const g of MAT_ALIAS_GROUPS) if ((g.泛称 || []).includes(s)) return g.正名;
+  return s;
+}
+function matOwnCount(p, n) {
+  const c = canonMatName(n);
+  let k = Number((p.inventory || {})[c] || 0);
+  for (const [oldName, newName] of Object.entries(MAT_ALIAS_PAIRS))
+    if (newName === c && oldName !== c) k += Number((p.inventory || {})[oldName] || 0);
+  return k;
+}
+function matDeduct(p, n, qty) {
+  let left = Math.max(0, Number(qty) || 0);
+  const c = canonMatName(n);
+  for (const key of [c].concat(Object.keys(MAT_ALIAS_PAIRS).filter(k => MAT_ALIAS_PAIRS[k] === c && k !== c))) {
+    if (left <= 0) break;
+    const have = Number((p.inventory || {})[key] || 0);
+    if (!have) continue;
+    const take = Math.min(have, left);
+    p.inventory[key] -= take; left -= take;
+    if (!p.inventory[key]) delete p.inventory[key];
+  }
+  return left;
+}
+function groupAliasOf(n) {
+  const s = String(n == null ? '' : n);
+  for (const g of MAT_ALIAS_GROUPS) if ((g.泛称 || []).includes(s)) return g;
+  return null;
+}
+function groupOwnCount(p, g) {
+  let k = 0;
+  for (const m of (g.成员 || [])) k += matOwnCount(p, m);
+  return k;
+}
 function matTurnOf(n) { const m = MAT_GRADE[n]; return m ? (Number(m.转数) || 0) : 0; }
 function matGradeOf(n) { const m = MAT_GRADE[n]; return m ? (m.品相 || '凡') : '凡'; }
 function matTierOk(p, n) {
@@ -206,6 +260,619 @@ const SOUL_SWALLOW = SOUL_DOC.吞噬 || { 残魂: 1, 魂晶: 50, 魂核: 500 };
 const SOUL_TAME = SOUL_DOC.奴役 || { 门槛倍率: 1.5, 奴道魂道折算: 1.2, 基础成功率: 0.5, 成功率下限: 0.1, 成功率上限: 0.95, 每万魂魄带群: 1 };
 const SOUL_REFINE = SOUL_DOC.炼蛊 || { 每档成功率: 0.01, 封顶: 0.08 };
 const BEAST_SOUL = SOUL_DOC.兽魂魄 || { 普通: 1, 精英: 10, 普通首领: 100 };
+/* ===== v0.6.3：升仙三气 + 流派境界 —— 唯一权威数值源（零硬编码） =====
+   仿 ASCEND_DOC 载入方式；缺表/缺字段只告警 + 回退 0，绝不硬编码数值顶替。 */
+let QI_DOC = {};
+try {
+  QI_DOC = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/升仙与流派_参数表.json'), 'utf8').replace(/^\uFEFF/, ''));
+  console.log('[蛊仙传] 升仙三气/流派参数表载入：版本 ' + (QI_DOC.版本 || '未知'));
+} catch (e) {
+  console.warn('[蛊仙传] 升仙三气/流派参数表载入失败（相关数值回退 0 并告警，不硬编码顶替）：' + (e && e.message));
+}
+/* ===== Task #7：仙材运行时获取渠道（仙材渠道.json 表驱动，21 条逐条可达）=====
+ * 概率/价格/门槛/上限一律只读 XC_DOC.运行数值；品级用 仙窍.json，仙元石比用 升仙.json。
+ * 抽取用 seed + 游戏日/月 的确定性哈希复算（apexHash），不信客户端上报；账本记 p.仙材账本。 */
+let XC_DOC = null;
+try {
+  XC_DOC = JSON.parse(fs.readFileSync(path.join(ROOT, '仙材渠道.json'), 'utf8').replace(/^\uFEFF/, ''));
+  console.log('[蛊仙传] 仙材渠道载入：' + ((XC_DOC.材料 || []).length) + ' 条 / 挂点 ' +
+    (XC_DOC.材料 || []).reduce((s, m) => s + (m.挂点 || []).length, 0) + ' 个');
+} catch (e) { console.warn('[蛊仙传] 仙材渠道.json 未就位，仙材渠道关闭：' + (e && e.message)); }
+/* ===== Task #3/#4：六转三系统（管家 / 炼道大阵 / 宝黄天）唯一权威数值源 =====
+ * 只读 配置_六转玩法.json；缺表告警 + 安全降级（相关功能停用），绝不硬编码数值顶替。 */
+let SIX_DOC = null;
+try {
+  SIX_DOC = JSON.parse(fs.readFileSync(path.join(ROOT, '配置_六转玩法.json'), 'utf8').replace(/^\uFEFF/, ''));
+  console.log('[蛊仙传] 六转玩法配置载入：版本 ' + (SIX_DOC.版本 || '未知'));
+} catch (e) { console.warn('[蛊仙传] 配置_六转玩法.json 未就位，六转系统关闭：' + (e && e.message)); }
+const SIX = () => SIX_DOC || {};
+/* ===== 工程A：仙蛊核心系统（仙元改年结 / 仙蛊炼制 / 名额账本）唯一权威数值源 =====
+ * 只读 配置_仙蛊炼制.json；缺表告警 + 安全降级，绝不硬编码数值顶替（仿 SIX_DOC / APERTURE_DOC 风格）。 */
+let GUI_CONFIG = null;
+try {
+  GUI_CONFIG = JSON.parse(fs.readFileSync(path.join(ROOT, '配置_仙蛊炼制.json'), 'utf8').replace(/^\uFEFF/, ''));
+  console.log('[蛊仙传] 仙蛊配置载入：版本 ' + (GUI_CONFIG.版本 || '未知') +
+    ' / 验收口径 ' + ((GUI_CONFIG.验收口径 || []).length) + ' 项');
+} catch (e) {
+  console.warn('[蛊仙传] 配置_仙蛊炼制.json 未就位，仙蛊系统安全降级（相关数值不硬编码顶替）：' + (e && e.message));
+}
+const GUI = () => GUI_CONFIG || {};
+const GUI_WARNED = new Set();
+/** 通用点路径读配置（不 eval）：guiGet('仙元.年产量.中', 0)；缺字段告警一次并回退 */
+function guiGet(path, fallback) {
+  let v = GUI(), ok = true;
+  for (const k of String(path).split('.')) { if (v == null || !(k in v)) { ok = false; break; } v = v[k]; }
+  if (!ok || v == null) {
+    const key = String(path);
+    if (GUI_CONFIG && !GUI_WARNED.has(key)) { GUI_WARNED.add(key); console.warn('[蛊仙传][仙蛊表缺字段] ' + key + ' —— 安全降级，不硬编码顶替'); }
+    return fallback;
+  }
+  return v;
+}
+function guiNum(path, fallback) { const n = Number(guiGet(path, fallback)); return isFinite(n) ? n : (Number(fallback) || 0); }
+/* ===== 工程C：六转玩法第一批（灾劫 / 建筑树 / 工坊 / 经营深化）——数值全读表，不硬编码 ===== */
+/** 从配置文案里抽出百分号数值（如「建议扣当月产出的 20%，可调」→ 0.2、「+10%」→ 0.1）；缺则回退 0 并告警 */
+function guiPctFromText(text, fallback) {
+  const s = String(text == null ? '' : text);
+  const m = s.match(/([+\-]?\d+(?:\.\d+)?)\s*%/);
+  if (m) { const v = Math.abs(Number(m[1])) / 100; if (isFinite(v)) return v; }
+  sixWarnSafe('文案百分比：' + s.slice(0, 40));
+  return Number(fallback) || 0;
+}
+const GUI_C_WARNED = new Set();
+function sixWarnSafe(path) { if (!GUI_C_WARNED.has(path)) { GUI_C_WARNED.add(path); console.warn('[蛊仙传][六转C表缺字段] ' + path + ' —— 安全降级，不硬编码顶替'); } }
+/** 1 游戏年 = 12 次月结 = N 游戏日：从 仙元.结算周期.游戏年定义 文案里抽「N 游戏日」，缺则按 12×30 复算（不散落新数值） */
+function guiYearDays() {
+  const t = String(guiGet('仙元.结算周期.游戏年定义', ''));
+  const m = t.match(/(\d+)\s*游戏日/);
+  if (m && Number(m[1]) > 0) return Number(m[1]);
+  const perMonth = String(guiGet('仙元.结算周期.游戏年定义', '')).match(/(\d+)\s*次月结/);
+  const years = perMonth ? Number(perMonth[1]) : 12;
+  const day = 30;   // 月结节奏沿用 仙窍.json / 配置_六转玩法.json（1 月结=30 游戏日）
+  return years * day;
+}
+/** 灾劫周期：直接引用 升仙.json.灾劫.<转>.地灾/天劫 文案（「每 N 年一次」），升转次数读「过 N 次天劫」；本表不重造周期数值 */
+function guiTribCycle(p) {
+  const z = Math.max(6, Math.min(9, Number(p && p.zhuan) || 6));
+  const key = ['六转', '七转', '八转', '九转'][z - 6];
+  const sec = ((ASCEND_DOC || {}).灾劫 || {})[key] || ((ASCEND_DOC || {}).灾劫 || {}).六转 || {};
+  const yearsOf = v => { const m = String(v == null ? '' : v).match(/(\d+)\s*年/); return m ? Number(m[1]) : 0; };
+  const yd = guiYearDays();
+  const dizaiY = yearsOf(sec.地灾), tianjieY = yearsOf(sec.天劫);
+  const ascendM = String(sec.升转 || '').match(/过\s*(\d+)\s*次天劫/);
+  const out = { 转: key, 年天: yd, 地灾年: dizaiY, 天劫年: tianjieY,
+    地灾天: dizaiY * yd, 天劫天: tianjieY * yd, 升转天劫: ascendM ? Number(ascendM[1]) : 0 };
+  if (!(out.地灾天 > 0) || !(out.天劫天 > 0)) sixWarnSafe('升仙.json.灾劫.' + key + '（周期文案缺数字）');
+  return out;
+}
+/** 经营深化「自动拆解阈值」默认：读 六转玩法第一批.经营深化.新增策略项；无显式默认则 0=关闭（不改三套货币口径） */
+function guiAutoThresholdDefault() {
+  const rows = guiGet('六转玩法第一批.经营深化.新增策略项', []) || [];
+  const row = rows.find(r => r && String(r.名) === '自动拆解阈值') || {};
+  const n = Number(row.默认);
+  return isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+/** 启动自检：落实 配置_仙蛊炼制.json.验收口径 中属于本轮（工程A）的纯配置断言，缺项只告警不阻断开服 */
+function guiSelfCheck() {
+  if (!GUI_CONFIG) return [];
+  const A = [], t = (name, pass) => A.push({ name, pass: !!pass });
+  t('G-01 配置载入+18项验收口径', Array.isArray(GUI_CONFIG.验收口径) && GUI_CONFIG.验收口径.length === 18);
+  t('G-02 真蛊威能倍率=1.0', guiNum('炼蛊.仙蛊分类.真·唯一仙蛊.威能倍率', 0) === 1);
+  const fakeMul = guiNum('炼蛊.仙蛊分类.常驻伪蛊.威能倍率', 1);
+  t('G-02 伪蛊威能<真蛊', fakeMul > 0 && fakeMul < guiNum('炼蛊.仙蛊分类.真·唯一仙蛊.威能倍率', 1));
+  t('G-02 占额/一次性标识', guiGet('炼蛊.仙蛊分类.真·唯一仙蛊.占额', false) === true &&
+    guiGet('炼蛊.仙蛊分类.消耗型仙蛊.占额', false) === true &&
+    guiGet('炼蛊.仙蛊分类.常驻伪蛊.占额', true) === false &&
+    guiGet('炼蛊.仙蛊分类.消耗型仙蛊.一次性', false) === true);
+  const ev = guiGet('炼蛊配方.事件型配方', []) || [];
+  t('G-05 两条事件型配方齐备', ev.length === 2 && ev.some(r => r && r.id === 'EVENT_SHENYOU') &&
+    ev.some(r => r && r.id === 'EVENT_DINGXIANYOU'));
+  const dx = ev.find(r => r && r.id === 'EVENT_DINGXIANYOU');
+  const dxKeys = (dx && dx.recipeInputs || []).map(x => x && x.materialKey);
+  const XIAN_KEYS = ['荣耀之光', '碧空玉竹（仙）', '八角星屑'];
+  t('G-16 事件配方三催化料=仙级键', XIAN_KEYS.every(k => dxKeys.includes(k)));
+  t('G-16 三仙级键无 MAT_ALIAS 映射', XIAN_KEYS.every(k => !Object.prototype.hasOwnProperty.call(MAT_ALIAS_PAIRS, k)));
+  const GRADES = ['小', '中', '上', '特等'];
+  t('G-11 年产量四档齐', GRADES.every(g => guiNum('仙元.年产量.' + g, 0) > 0));
+  t('G-11 仙元上限四档齐', GRADES.every(g => guiNum('仙元.仙元上限.' + g, 0) > 0));
+  t('G-18 伪蛊持有上限>0', guiNum('防刷上限.伪蛊持有上限.默认值', 0) > 0);
+  // 工程B：P0 三 sink + 交易的纯配置断言（仙元石纪律 / 加算口径 / 强提醒四要素）
+  t('B-D5 拆解不产仙元石/凡间元石', guiGet('仙材消耗P0.拆解回收.产出.产仙元石', true) === false &&
+    guiGet('仙材消耗P0.拆解回收.产出.产凡间元石', true) === false);
+  t('B-SINK5 四档按转数产出齐', [6, 7, 8, 9].every(z => guiNum('仙材消耗P0.拆解回收.产出.按转数.' + z, 0) > 0));
+  t('B-SINK5 每日件数上限>0', guiNum('仙材消耗P0.拆解回收.每日上限.件数', 0) > 0);
+  t('B-SINK2 阵纹为加算百分点', String(guiGet('仙材消耗P0.阵纹耗材.收益.加成单位', '')).includes('加算') &&
+    guiNum('仙材消耗P0.阵纹耗材.收益.阵纹稳固加成', 0) > 0 && guiNum('仙材消耗P0.阵纹耗材.收益.失败返还提升', 0) > 0);
+  t('B-SINK2 四档目标转数消耗齐', [6, 7, 8, 9].every(z => guiNum('仙材消耗P0.阵纹耗材.消耗.按目标转数.' + z, 0) > 0));
+  t('B-SINK3 三档升格消耗齐', ['小升中', '中升上', '上升特等'].every(k =>
+    guiNum('仙材消耗P0.福地升格.消耗.' + k + '.仙材转数', 0) >= 6 && guiNum('仙材消耗P0.福地升格.消耗.' + k + '.件数', 0) > 0));
+  t('B-SINK3 最短经营日软条件>0', guiNum('仙材消耗P0.福地升格.软条件.最短经营游戏日', 0) > 0);
+  t('B-R2 仙蛊不上宝黄天', guiGet('仙蛊交易.上架口径.宝黄天挂牌', true) === false);
+  t('B-交易 强提醒四要素齐', ['唯一', '不可逆', '名额转移', '确认交易对象'].every(k =>
+    (guiGet('仙蛊交易.一对一交易.强提醒要素', []) || []).includes(k)));
+  const failed = A.filter(x => !x.pass);
+  if (failed.length) console.warn('[蛊仙传][仙蛊表自检] 未通过 ' + failed.length + '/' + A.length +
+    '：' + failed.map(x => x.name).join('、'));
+  else console.log('[蛊仙传][仙蛊表自检] 通过 ' + A.length + '/' + A.length);
+  return A;
+}
+guiSelfCheck();
+const XC_NUM = () => (XC_DOC && XC_DOC.运行数值) || {};
+const XC_MATS = () => (XC_DOC && XC_DOC.材料) || [];
+/** 四渠道统一门槛：六转升仙 + 有仙窍（数值读配置，不硬编码） */
+function xianGateOk(p) {
+  const g = XC_NUM().通用门槛 || {};
+  if (!p || (g.升仙 && !p.ascended)) return false;
+  if ((p.zhuan || 0) < (Number(g.最低转数) || 6)) return false;
+  if (g.须有仙窍 && !p.aperture) return false;
+  return true;
+}
+/** 福地品级档位序号（读配置品级顺序，不写死名单） */
+function xcGradeIdx(p) {
+  const order = XC_NUM().品级顺序 || ['小', '中', '上', '特等'];
+  const g = (p && p.aperture && p.aperture.品级) || order[0];
+  const i = order.indexOf(g);
+  return i < 0 ? 0 : i;
+}
+function xcGradeName(p) {
+  const order = XC_NUM().品级顺序 || ['小', '中', '上', '特等'];
+  return order[xcGradeIdx(p)] || order[0] || '小';
+}
+/** 品级加成：小/中/上/特等倍率读表，封顶读表 */
+function xcGradeMul(p) { return Number((XC_NUM().品级加成 || {})[xcGradeName(p)]) || 1; }
+function xcProbCap() { return Number(XC_NUM().品级加成上限) || 1; }
+/** 确定性随机：同玩家 + 同 salt + 同材料必得同值，防反复请求重掷刷概率 */
+function xcRoll(p, name, salt) {
+  const a = (p && p.aperture) || {};
+  const seed = (a.seed || Math.abs(E.hashStr(String(p && (p.id || p.accountId) || ''))) % 1000000007) | 0;
+  const mid = Math.abs(E.hashStr(String(name))) % 1000003;
+  return apexHash(seed, mid, (salt | 0) + 1);
+}
+/** 仙材账本：按材料名计件 + 按日/月计渠道上限，存档按名做键，无迁移成本 */
+function xcLedger(p) {
+  p.仙材账本 = p.仙材账本 || {};
+  const L = p.仙材账本;
+  const day = Math.floor(WORLD.days || 0), month = Math.floor(day / 30);
+  if (L.日 !== day) { L.日 = day; L.日计 = {}; }
+  if (L.月 !== month) { L.月 = month; L.月计 = {}; L.月产 = {}; L.宝黄天月 = {}; L.宝黄天系统购 = {}; }
+  L.日计 = L.日计 || {}; L.月计 = L.月计 || {}; L.月产 = L.月产 || {}; L.宝黄天月 = L.宝黄天月 || {};
+  L.宝黄天系统购 = L.宝黄天系统购 || {}; L.件 = L.件 || {};
+  // Task #4：保底 / 冷却 / 交易对手跨月保留（按名做键；冷却按游戏日判定）
+  L.保底月 = L.保底月 || {}; L.保底强制 = L.保底强制 || {}; L.保底本月挂牌 = L.保底本月挂牌 || {};
+  L.下架冷却 = L.下架冷却 || {};
+  if (!Array.isArray(L.交易对手)) L.交易对手 = [];   // 配置口径：交易对手[{id,额,日}]
+  return L;
+}
+function xcGrant(p, name, qty) {
+  const n = Math.max(1, Math.floor(Number(qty) || 1));
+  // Task #8：落点读配置表，不硬编码材料名。仙元石是货币（凝结/吸收同字段），
+  // 其余仙材才是背包材料；写错字段会造成「扣费但拿到死条目」。
+  const mat = XC_MATS().find(x => x.材料名 === name);
+  const landing = (mat && mat.落点) || '背包材料';
+  const L = xcLedger(p);
+  L.件[name] = (L.件[name] || 0) + n;
+  if (landing === '背包材料') L.月产[name] = (L.月产[name] || 0) + n;   // 工程C：渡劫失败按配置比例扣当月产出（只统计背包材料）
+  if (landing === '仙元石货币') {
+    p.xianyuanStone = Math.max(0, Number(p.xianyuanStone) || 0) + n;
+    log(p, '获得仙元石 +' + n + '（货币 ' + p.xianyuanStone + '，累计发放 ' + L.件[name] + '）');
+  } else {
+    p.inventory = p.inventory || {};
+    p.inventory[name] = (p.inventory[name] || 0) + n;
+    log(p, '获得仙材【' + name + '】×' + n + '（累计 ' + L.件[name] + '）');
+  }
+  return n;
+}
+/* ===== Task #3：六转系统通用工具（全部读 SIX_DOC，不硬编码数值） ===== */
+const SIX_WARNED = new Set();
+function sixWarn(path) {
+  if (!SIX_WARNED.has(path)) { SIX_WARNED.add(path); console.warn('[蛊仙传][六转表缺字段] ' + path + ' —— 相关功能安全降级，不硬编码顶替'); }
+}
+function sixOk(section) { const s = SIX(); return !!(s && s[section]); }
+/** 通用点路径读玩家数值（不 eval）：字段名读配置，管家=元石 / 宝黄天=仙元石由表决定 */
+function sixFieldGet(p, field) {
+  const path = String(field || '').replace(/^p\./, ''); if (!path) return 0;
+  let v = p;
+  for (const k of path.split('.')) { if (v == null || typeof v !== 'object') return 0; v = v[k]; }
+  const n = Number(v); return isFinite(n) ? n : 0;
+}
+function sixFieldSet(p, field, value) {
+  const path = String(field || '').replace(/^p\./, ''); if (!path) return;
+  const ks = path.split('.'), last = ks.pop(); let t = p;
+  for (const k of ks) { if (!t[k] || typeof t[k] !== 'object') t[k] = {}; t = t[k]; }
+  t[last] = Math.max(0, Math.floor(Number(value) || 0));
+}
+/** 管家月费字段只认表内显式声明（管家.雇佣月费.字段 / 货币口径.管家字段），缺则停用，绝不误扣仙元石 */
+function stewardFeeField() {
+  const fee = (SIX().管家 || {}).雇佣月费 || {}, money = SIX().货币口径 || {};
+  return String(fee.字段 || money.管家字段 || (money.管家 && money.管家.字段) || '').replace(/^p\./, '');
+}
+/** 仙窍建筑目录：仙窍.json 建键，数值由 配置_六转玩法.json 覆盖 / 补齐（唯一权威源仍是配置表）
+ *  工程C：并入 六转玩法第一批.仙窍建筑树 的增量建筑位（管家院 / 仙元精炼塔）；已有条目只挂增量成本，不重造数值。 */
+function apertureBuildDefs() {
+  const defs = ((APERTURE_DOC || {}).建筑 || []).map(b => Object.assign({}, b));
+  const cfg = (SIX().炼道大阵 || {}).建筑 || {};
+  if (cfg.键) {
+    const merged = { 键: cfg.键, 名: cfg.名 || cfg.键, 占地: cfg.占地 || [1, 1],
+      耗仙元: cfg.耗仙元 || 0, 说明: cfg.说明 || '', 来源: '配置_六转玩法.json.炼道大阵.建筑' };
+    const i = defs.findIndex(b => b.键 === cfg.键);
+    if (i >= 0) defs[i] = Object.assign({}, defs[i], merged); else defs.push(merged);
+  }
+  // 工程C：建筑树新增建筑位——数值全读 增量成本，占地沿用同转已有建筑（默认 1×1 不入表）
+  const tree = guiGet('六转玩法第一批.仙窍建筑树', {}) || {};
+  const inc = tree.增量成本 || {};
+  const fallback = ((APERTURE_DOC || {}).建筑 || []).find(b => b && Array.isArray(b.占地)) || { 占地: [1, 1] };
+  for (const key of Object.keys(inc)) {
+    if (key === '单位' || key === '_说明') continue;
+    const row = inc[key]; if (!row || typeof row !== 'object' || row.耗仙元 == null) continue;
+    if (!defs.some(b => b.键 === key)) defs.push({ 键: key, 名: key, 占地: fallback.占地.slice(),
+      耗仙元: Number(row.耗仙元) || 0, 说明: '六转玩法第一批.仙窍建筑树.增量成本.' + key,
+      来源: '配置_仙蛊炼制.json.六转玩法第一批.仙窍建筑树' });
+  }
+  for (const b of defs) b.增量成本 = inc[b.键] || null;   // 面板/建造入口共用（含 前置 / 耗仙元 / 耗仙材）
+  return defs;
+}
+/** 建筑树增量成本归一化：{前置,仙元,转,件,有增量}；灵田等无增量条目回退原 def.耗仙元 */
+function guiBuildInc(key) {
+  const row = ((guiGet('六转玩法第一批.仙窍建筑树.增量成本', {}) || {})[key]) || null;
+  if (!row || typeof row !== 'object' || row.耗仙元 == null) return null;
+  const mat = row.耗仙材 || {};
+  return { 前置: String(row.前置 || ''), 仙元: Math.floor(Number(row.耗仙元) || 0),
+    转: Math.floor(Number(mat.转数) || 0), 件: Math.floor(Number(mat.件数) || 0), 有增量: true };
+}
+/** 建造准备：前置建筑校验 + 按转数扣仙材计划（转数及以上，低转优先保留高转，复用 xcTurnMatsInBag/xcZhuanOf） */
+function guiBuildPrep(p, key) {
+  const inc = guiBuildInc(key);
+  const out = { ok: true, err: '', 仙元: null, 前置: inc ? inc.前置 : '', plan: [] };
+  if (!inc) return out;                        // 无增量（如灵田）：沿用 仙窍.json 原耗仙元
+  out.仙元 = inc.仙元;
+  const a = p.aperture || {};
+  if (inc.前置 && !(a.建筑 || []).some(b => b.键 === inc.前置)) {
+    out.ok = false; out.err = '须先建成【' + inc.前置 + '】才能建【' + key + '】'; return out;
+  }
+  if (inc.转 >= 6 && inc.件 > 0) {
+    const avail = {};
+    for (const m of xcTurnMatsInBag(p)) if (m.转 >= inc.转) avail[m.名] = m.数;
+    const cand = Object.keys(avail).map(n => ({ 名: n, 转: xcZhuanOf(n), 数: avail[n] })).sort((a2, b2) => a2.转 - b2.转);
+    let left = inc.件;
+    for (const c of cand) { if (left <= 0) break; const take = Math.min(left, c.数); if (take > 0) { out.plan.push({ 名: c.名, 数: take }); left -= take; } }
+    if (left > 0) { out.ok = false; out.err = '建【' + key + '】需 ' + inc.件 + ' 件转数≥' + inc.转 + ' 的仙材（还差 ' + left + ' 件）'; return out; }
+  }
+  return out;
+}
+/** 仙元精炼塔：仙元→仙元石凝结加成——比例读 增量成本说明 文案里的百分比（可调），缺则 0；未建塔一律 0 */
+function guiCondenseTowerBonus(p) {
+  const key = '仙元精炼塔';
+  if (!(p.aperture && (p.aperture.建筑 || []).some(b => b.键 === key))) return 0;
+  const tree = guiGet('六转玩法第一批.仙窍建筑树', {}) || {};
+  const row = ((tree.增量成本 || {})[key]) || {};
+  const seg = String(tree.说明 || '').split(/[；;]/).find(x => x.indexOf('仙元精炼塔') >= 0) || '';
+  return guiPctFromText(seg + ' ' + (row.口径 || ''), 0);
+}
+/** 管家可种白名单：仙材渠道.json 灵田挂点 ∪ 仙窍.json.灵植（不硬编码材料名） */
+function stewardPlantables() {
+  return ((APERTURE_DOC || {}).灵植 || []).concat(
+    XC_MATS().filter(m => (m.挂点 || []).some(h => h.T === '灵田')).map(m => m.材料名));
+}
+function stewardStateOf(p) {
+  const a = p && p.aperture; if (!a) return null;
+  if (!a.管家 || typeof a.管家 !== 'object') {
+    const opt = (SIX().管家 || {}).策略选项 || {};
+    const list = (opt.种植清单 || {}).默认 || [], pri = (opt.优先级 || {}).默认 || [];
+    a.管家 = { 启用: false, 雇佣月: null, 策略: {
+      种植清单: list.slice(), 优先级: pri.slice(),
+      库存上限: (opt.库存上限 || {}).默认 != null ? (opt.库存上限 || {}).默认 : 0,
+      成熟自动收: (opt.成熟自动收 || {}).默认 === true,
+      // 工程C/经营深化：仙材优先级沿用现有 优先级 数组口径；自动拆解阈值默认 0=关闭（读表可调）
+      仙材优先级: pri.slice(), 自动拆解阈值: guiAutoThresholdDefault()
+    }, 欠费月: 0, 本月播种: 0, 本月产出: 0, 结算月: null, 月: null };
+  }
+  a.管家.策略 = a.管家.策略 || {};
+  if (!Array.isArray(a.管家.策略.仙材优先级)) a.管家.策略.仙材优先级 = (a.管家.策略.优先级 || []).slice();
+  if (a.管家.策略.自动拆解阈值 == null) a.管家.策略.自动拆解阈值 = guiAutoThresholdDefault();
+  return a.管家;
+}
+/** 炼道大阵站位判定：仅服务端权威的 p.inAperture / p.aperturePos；多座只取命中第一座，不叠加 */
+function arrayStandInfo(p) {
+  const cfg = SIX().炼道大阵 || {}, key = (cfg.建筑 || {}).键 || '';
+  const out = { 命中: false, 加成: 0, 品级: xcGradeName(p), 百分点: 0, 建筑键: key };
+  if (!key || !p || !p.aperture) return out;
+  const gate = (SIX().通用门槛 || {}).炼道大阵 || {};
+  if (gate.须在窍内 !== false && p.inAperture !== true) return out;
+  const pos = p.aperturePos || p.aperture.位置; if (!pos) return out;
+  const hit = (p.aperture.建筑 || []).find(b => b.键 === key &&
+    (pos.行 | 0) >= (b.行 | 0) && (pos.行 | 0) <= (b.行 | 0) + (b.高 || 1) - 1 &&
+    (pos.列 | 0) >= (b.列 | 0) && (pos.列 | 0) <= (b.列 | 0) + (b.宽 || 1) - 1);
+  if (!hit) return out;
+  const rate = Number(((cfg.加成 || {}).按品级 || {})[out.品级]);
+  if (!isFinite(rate)) { sixWarn('炼道大阵.加成.按品级.' + out.品级); return out; }
+  out.命中 = true; out.加成 = rate; out.百分点 = Math.round(rate * 10000) / 100;
+  return out;
+}
+/** 合炼面板 / 日志用：站位提示原文从配置「不满足处理」里取引号内文案，不内置口径 */
+function arrayHint() {
+  const s = String(((SIX().炼道大阵 || {}).站位校验 || {}).不满足处理 || '');
+  const m = s.match(/「([^」]+)」/);
+  return m ? m[1] : '';
+}
+/** 本命蛊加算 / 最终封顶：读配置叠加顺序，缺字段安全降级为 0 / 1 */
+function sixBenmingBonus() {
+  const rows = (SIX().炼道大阵 || {}).叠加顺序 || [];
+  const row = rows.find(x => x && x.项 === '本命蛊投入');
+  return row && isFinite(Number(row.加算)) ? Number(row.加算) : 0;
+}
+function sixRateCap() {
+  const v = Number(((SIX().炼道大阵 || {}).加成 || {}).最终成功率上限);
+  return isFinite(v) && v > 0 ? Math.min(1, v) : 1;
+}
+/* ===== Task #4：宝黄天（系统挂牌 + 玩家挂单撮合 + 九转保底）全部读 SIX_DOC ===== */
+const BHT = () => SIX().宝黄天 || {};
+const BHT_JZ = () => (BHT().九转可预期来源 || {});
+function bhtStoneField() { return String((SIX().货币口径 || {}).仙元石字段 || 'p.xianyuanStone').replace(/^p\./, ''); }
+function bhtStoneGet(p) { return Math.max(0, Math.floor(sixFieldGet(p, bhtStoneField()))); }
+function bhtStoneSet(p, v) { sixFieldSet(p, bhtStoneField(), v); }
+function bhtMonth() { return Math.floor((WORLD.days || 0) / 30); }
+function bhtRefreshDays() {
+  const n = Math.max(1, Number((BHT().系统挂牌 || {}).刷新天数) || 30);
+  return n - ((WORLD.days || 0) % n);
+}
+/** 入口门槛：基础 xianGateOk + 配置要求的「须在窍内」，不在窍内统一提示 */
+function bhtGateReason(p) {
+  if (!sixOk('宝黄天')) return '宝黄天配置缺失，功能暂不可用';
+  const g = BHT().入口 || {};
+  if (!xianGateOk(p)) return '宝黄天只对六转升仙蛊仙开放（须已升仙且有仙窍）';
+  if ((g.门槛 || {}).须在窍内 !== false && p.inAperture !== true)
+    return g.不在窍内提示 || '须先入仙窍才能打开宝黄天';
+  return '';
+}
+/** 材料 → 宝黄天档位（读 仙材渠道.json 的 宝黄天挂点；数据文件不改动） */
+function bhtTierOf(name) {
+  const mat = XC_MATS().find(x => x.材料名 === name); if (!mat) return null;
+  const hook = (mat.挂点 || []).find(h => h.T === '宝黄天'); if (!hook) return null;
+  return { mat, hook, tier: String(hook.档 || mat.仙转数 || '') };
+}
+function bhtPriceRange(tier) {
+  const base = Number(((BHT().系统挂牌 || {}).基准售价仙元石 || {})[tier]) || 0;
+  const pr = (BHT().玩家挂单 || {}).价格区间 || {};
+  return { base, lo: Math.floor(base * (Number(pr.下限系数) || 0)), hi: Math.ceil(base * (Number(pr.上限系数) || 0)) };
+}
+/** 系统挂牌：seed + 月复算，同一账号同月重复查询完全一致；pity 强制挂牌覆盖判定 */
+function bhtSystemList(p) {
+  const sys = BHT().系统挂牌 || {}, pity = (BHT_JZ().宝黄天保底挂牌 || {});
+  const L = xcLedger(p), month = bhtMonth(), forcedMats = pity.适用材料 || [];
+  const out = [];
+  for (const m of XC_MATS()) {
+    const t = bhtTierOf(m.材料名); if (!t) continue;
+    const prob = Number((sys.在售概率 || {})[t.tier]) || 0;
+    const forced = forcedMats.includes(m.材料名) &&
+      (Number((L.保底强制 || {})[m.材料名]) === month || Number((L.保底本月挂牌 || {})[m.材料名]) === month);
+    const rolled = xcRoll(p, m.材料名, 200000 + month * 17) < prob;
+    if (!rolled && !forced) continue;
+    const price = Number((sys.基准售价仙元石 || {})[t.tier]) || 0;
+    const cap = Number((sys.月购买上限 || {})[t.tier]) || 0;
+    const used = Number(L.宝黄天月[m.材料名] || 0);
+    const sysUsed = Number(L.宝黄天系统购[m.材料名] || 0);
+    const stock = Math.max(0, Number((sys.每件挂牌库存 || {})[t.tier]) || 0) - sysUsed;
+    out.push({ 材料名: m.材料名, 档: t.tier, 在售: true, 强制: forced, 单价: price,
+      库存: stock, 月上限: cap, 已购: used, 剩余额度: Math.max(0, cap - used),
+      下次刷新天: bhtRefreshDays() });
+  }
+  return out;
+}
+function bhtListingView() {
+  return (WORLD.bhtListings || []).filter(x => x && x.状态 === '在售').map(x => ({
+    挂单ID: x.挂单ID, 卖家ID: x.卖家ID, 卖家名: x.卖家名 || '', 材料名: x.材料名,
+    数量: x.数量, 单价: x.单价, 总额: x.单价 * x.数量, 挂单游戏日: x.挂单游戏日, 状态: x.状态
+  }));
+}
+function bhtMyView(p) {
+  const id = String(p.id || p.accountId), L = xcLedger(p), day = WORLD.days || 0;
+  const mine = (WORLD.bhtListings || []).filter(x => x && String(x.卖家ID) === id).map(x => Object.assign({}, x));
+  const cool = {};
+  for (const [n, until] of Object.entries(L.下架冷却 || {})) if (Number(until) > day) cool[n] = Number(until);
+  return { 我的挂单: mine, 下架冷却: cool, 保底计数: Object.assign({}, L.保底月 || {}),
+    保底强制: Object.assign({}, L.保底强制 || {}), 待审对手: (L.待审 || []).slice(), 仙元石: bhtStoneGet(p) };
+}
+function bhtView(p) {
+  const my = bhtMyView(p), ranges = {};
+  for (const m of XC_MATS()) { const t = bhtTierOf(m.材料名); if (t) ranges[m.材料名] = bhtPriceRange(t.tier); }
+  return { 系统挂牌: bhtSystemList(p), 玩家挂单: bhtListingView(), 我的挂单: my.我的挂单,
+    下架冷却: my.下架冷却, 保底计数: my.保底计数, 保底强制: my.保底强制,
+    价格区间: ranges, 下次刷新天: bhtRefreshDays(), 月: bhtMonth(), 仙元石: my.仙元石 };
+}
+/** 拆分对倒留痕：30 游戏日内同对手等额交易 ≥3 次只标记待审，不自动拦截 */
+function bhtTradeMark(p, otherId, amount, dir) {
+  const L = xcLedger(p), day = Number(WORLD.days || 0), anti = (BHT().玩家挂单 || {}).防对倒 || {};
+  const wm = String(anti.拆分对倒 || '').match(/(\d+)\s*游戏天/);
+  const windowDays = Number(wm && wm[1]) || 30;
+  const list = (L.交易对手 || []).filter(x => x && x.id === otherId && day - Number(x.日 || 0) <= windowDays);
+  list.push({ id: otherId, 额: amount, 日: day, 向: dir });
+  L.交易对手 = list.slice(-80);
+  const same = list.filter(x => Math.abs(Number(x.额) - amount) < 1e-9);
+  if (same.length >= 3) {
+    L.待审 = L.待审 || [];
+    if (!L.待审.includes(otherId)) { L.待审.push(otherId); log(p, '宝黄天：与 ' + otherId + ' 的等额交易达 3 次，已标记待审（不拦截）'); }
+  }
+}
+/** 九转保底计数：每月 seed 判定；连续 N 月未命中 → 第 N+1 月强制挂牌；同 seed 同月一致 */
+function bhtPityTick(p, m) {
+  const cfg = BHT_JZ().宝黄天保底挂牌 || {};
+  const mats = cfg.适用材料 || []; if (!mats.length || !xianGateOk(p)) return;
+  const L = xcLedger(p), prob = Number(cfg.基础在售概率) || 0, threshold = Number(cfg.保底阈值月) || 0;
+  L.保底月 = L.保底月 || {}; L.保底强制 = L.保底强制 || {}; L.保底本月挂牌 = L.保底本月挂牌 || {};
+  // 只清理过期强制位；本月强制位要留到玩家在本月查询/购买之后
+  for (const [n, until] of Object.entries(L.保底强制)) if (Number(until) < m) delete L.保底强制[n];
+  for (const name of mats) {
+    const hit = xcRoll(p, name, 200000 + m * 17) < prob;
+    if (hit || Number(L.保底强制[name]) === m) {
+      if (Number(L.保底强制[name]) === m) L.保底本月挂牌[name] = m;  // 本月强制位保留给挂牌查询
+      L.保底月[name] = 0; delete L.保底强制[name];
+    }
+    else {
+      const c = (Number(L.保底月[name]) || 0) + 1; L.保底月[name] = c;
+      if (threshold > 0 && c >= threshold) L.保底强制[name] = m + 1;
+    }
+  }
+}
+/** 特等福地九转补充：与 xcRollFudi 同材料同月去重；读写按 m 复算，离线补结不重复发 */
+function sixRollJiuzhuan(p, m, fuGot) {
+  const cfg = BHT_JZ().仙窍高阶产出补充 || {};
+  const mats = cfg.适用材料 || []; if (!mats.length || !xianGateOk(p)) return [];
+  if (xcGradeIdx(p) < (Number(cfg.品级门槛序号) || 0)) return [];
+  const prob = Number((cfg.月结概率 || {})[xcGradeName(p)]) || 0;
+  const cap = Math.max(0, Number(cfg.月上限) || 0); if (prob <= 0 || cap <= 0) return [];
+  const L = xcLedger(p);
+  if (!L.九转补充 || L.九转补充.月 !== m) L.九转补充 = { 月: m, 件: {} };
+  const got = [], seen = new Set(fuGot || []);
+  for (const name of mats) {
+    if (got.length >= cap) break;
+    if (seen.has(name) || L.九转补充.件[name]) continue;   // 与仙材渠道.json 月结按名去重
+    if (xcRoll(p, name, 600000 + m * 23) < prob) {
+      xcGrant(p, name, 1); L.九转补充.件[name] = 1; got.push(name);
+    }
+  }
+  if (got.length) log(p, '九转仙材·特等福地补充（第 ' + (m + 1) + ' 月）：' + got.join('、'));
+  return got;
+}
+/** 管家月结：按 m 幂等（结算月锁）；虚拟月内 5 日一茬收割，日/月上限与预算全部读表 */
+function stewardMonthly(p, m) {
+  const a = p && p.aperture; if (!a) return;
+  const st = stewardStateOf(p);
+  if (!st || !st.启用) return;
+  if (st.结算月 != null && Number(st.结算月) >= m) return;   // 跨月补结幂等：同一月只执行一次
+  const cfg = SIX().管家 || {}, exec = cfg.执行 || {}, grade = xcGradeName(p);
+  const field = stewardFeeField();
+  if (!field || !isFinite(Number((cfg.雇佣月费 || {}).按品级?.[grade]))) {
+    sixWarn(field ? '管家.雇佣月费.按品级.' + grade : '管家.雇佣月费.字段'); st.结算月 = m; return;
+  }
+  if (st.月 !== m) { st.月 = m; st.本月播种 = 0; st.本月产出 = 0; }
+  const fee = Number(cfg.雇佣月费.按品级[grade]);
+  if (sixFieldGet(p, field) < fee) {
+    st.欠费月 = (Number(st.欠费月) || 0) + 1;
+    const maxArrears = Number((cfg.欠费处理 || {}).连续欠费上限月) || 0;
+    if (maxArrears > 0 && st.欠费月 >= maxArrears) {
+      st.启用 = false; st.欠费月 = 0;
+      log(p, '管家连续欠费达上限，已停用（策略保留；已下种灵田照常成熟，可手动收）');
+    } else log(p, '管家本月欠费（' + st.欠费月 + ' 月）：停工不停已种，策略保留');
+    st.结算月 = m; return;                       // 欠费不倒扣、不删策略、不动灵田
+  }
+  sixFieldSet(p, field, sixFieldGet(p, field) - fee);
+  st.欠费月 = 0;
+  const monthStart = m * 30;                     // 虚拟月内结算，离线补结不依赖当前 WORLD.days
+  const cost = Math.max(0, Number(exec.播种耗仙元) || 0);
+  const seedBudget = Math.max(0, Number((exec.每月播种预算仙元 || {})[grade]) || 0);
+  const outCap = Math.max(0, Number((exec.每月产出件数上限 || {})[grade]) || 0);
+  const matureDays = Math.max(1, Number(exec.每茬成熟游戏日) || 1);
+  const dayCap = Math.max(1, Number(exec.每日自动收获茬数上限) || 1);
+  const invCap = Math.max(0, Number(st.策略.库存上限) || 0);
+  const order = (st.策略.种植清单 || []).map((n, i) => ({ n: String(n), w: Number((st.策略.优先级 || [])[i]) || 0, i }))
+    .sort((x, y) => x.w - y.w || x.i - y.i);
+  const hasField = (a.建筑 || []).some(b => b.键 === '灵田');
+  const maxSeeds = cost > 0 ? Math.floor(seedBudget / cost) : 0;
+  if (hasField && maxSeeds > 0) {
+    const whitelist = stewardPlantables();
+    for (const it of order) {
+      if (st.本月播种 >= maxSeeds) break;
+      if (!whitelist.includes(it.n)) continue;
+      if ((p.inventory || {})[it.n] >= invCap) continue;
+      if ((p.xianyuan || 0) < cost) continue;    // 仙元不足跳过，不倒扣
+      p.xianyuan = (p.xianyuan || 0) - cost;
+      a.灵田 = (a.灵田 || []).concat([{ 种: it.n, 播: monthStart, 熟: monthStart + matureDays, 收: false, 管家: true }]);
+      st.本月播种++;
+    }
+  }
+  if (st.策略.成熟自动收 === true) {
+    const cycles = Math.max(1, Math.floor(30 / matureDays));
+    for (let k = 1; k <= cycles && st.本月产出 < outCap; k++) {
+      const day = monthStart + k * matureDays;
+      let picked = 0;
+      for (const f of (a.灵田 || [])) {
+        if (st.本月产出 >= outCap || picked >= dayCap) break;
+        if (f.收 || day < (Number(f.熟) || 0)) continue;
+        f.收 = true;
+        xcGrant(p, f.种, 1);                     // 落点口径由 仙材渠道.json 决定
+        st.本月产出++; picked++;
+      }
+    }
+  }
+  // 工程C/经营深化：月结自动拆解溢出仙材（阈值开关 + SINK5 复用；结算月锁保证离线补结幂等）
+  const _autoSalvaged = guiAutoSalvageMonthly(p, m);
+  st.结算月 = m;
+  log(p, '管家月结（第 ' + (m + 1) + ' 月）：月费 ' + fee + ' · 播种 ' + st.本月播种 +
+    ' 茬 · 自动收 ' + st.本月产出 + ' 件（品级 ' + grade + '）' + (_autoSalvaged ? ' · 自动拆解 ' + _autoSalvaged + ' 件' : ''));
+}
+/** 仙窍三挂点（矿脉 / 灵田 / 猎荒兽）通用抽取：读挂点概率 × 品级加成，守日上限 */
+function xcRollHook(p, type, salt) {
+  if (!xianGateOk(p)) return [];
+  const n = XC_NUM(), L = xcLedger(p);
+  const caps = (n.仙窍产出 || {}).日上限 || {};
+  const capKey = type === '猎荒兽' ? '猎荒兽' : '矿脉与灵田';
+  const cap = Math.max(0, Number(caps[capKey]) || 0);
+  const used = Number(L.日计[capKey] || 0);
+  const got = [];
+  for (const m of XC_MATS()) {
+    if (used + got.length >= cap) break;
+    for (const h of (m.挂点 || [])) {
+      if (h.T === '天庭') continue;   // Task #4：天庭已移除（读配置 天庭移除），历史挂点不再发放
+      if (h.T !== type) continue;
+      if (h.门槛 != null && xcGradeIdx(p) < Number(h.门槛)) continue;
+      let prob = Number(h.概率) || 0;
+      if (type === '矿脉' || type === '灵田' || type === '猎荒兽') prob *= xcGradeMul(p);
+      if (prob > 0 && xcRoll(p, m.材料名, salt) < Math.min(xcProbCap(), prob)) {
+        xcGrant(p, m.材料名, 1); got.push(m.材料名);
+      }
+      break;
+    }
+  }
+  if (got.length) L.日计[capKey] = used + got.length;
+  return got;
+}
+/** 福地特产月结：守品级门槛与月上限，按 月 号确定性复算（离线逐月补结也一致） */
+function xcRollFudi(p, month) {
+  if (!xianGateOk(p)) return [];
+  const n = XC_NUM(), f = n.福地特产 || {}, L = xcLedger(p);
+  // 工程C：渡劫胜利的「天地改良」——按已积累道痕档位提一品级抽取特产概率/月上限（读 仙窍.json 品级顺序 + 仙材渠道.json 表）；
+  // 无道痕时 effGrade 即当前品级，行为与既有逻辑完全一致（回归零影响）。多档只按档位跃迁，不叠加多座。
+  const order = (n.品级顺序 || ['小', '中', '上', '特等']).slice();
+  const gidx = xcGradeIdx(p);
+  const improve = Math.min(Math.max(0, Math.floor(Number((p.aperture || {}).天地改良) || 0)), Math.max(0, order.length - 1 - gidx));
+  const effGrade = order[gidx + improve] || xcGradeName(p);
+  const cap = Math.max(0, Number((f.月上限 || {})[effGrade]) || 0);
+  const used = Number(L.月计.福地特产 || 0);
+  const got = [];
+  for (const m of XC_MATS()) {
+    if (used + got.length >= cap) break;
+    for (const h of (m.挂点 || [])) {
+      if (h.T === '天庭') continue;   // Task #4：天庭挂点一律跳过，不改数据文件
+      if (h.T !== '月结') continue;
+      if (h.门槛 != null && xcGradeIdx(p) < Number(h.门槛)) continue;
+      const prob = Number((h.概率 || {})[effGrade]) || 0;
+      if (prob > 0 && xcRoll(p, m.材料名, 100000 + month * 31) < prob) {
+        xcGrant(p, m.材料名, 1); got.push(m.材料名);
+      }
+      break;
+    }
+  }
+  if (got.length) { L.月计.福地特产 = used + got.length; log(p, '福地特产（第 ' + (month + 1) + ' 月' + (improve ? '·天地改良至' + effGrade : '') + '）：' + got.join('、')); }
+  return got;
+}
+const QI_WARNED = new Set();
+/** 中文档路径取值：qi('人气.构成.魂魄强度.满值')；缺字段回退 0 并告警一次 */
+function qi(path, fallback) {
+  let v = QI_DOC, ok = true;
+  for (const k of String(path).split('.')) { if (v == null || !(k in v)) { ok = false; break; } v = v[k]; }
+  if (!ok || v == null) {
+    if (!QI_WARNED.has(path)) { QI_WARNED.add(path); console.warn('[蛊仙传][参数表缺字段] ' + path + ' —— 回退 0（不硬编码）'); }
+    return fallback == null ? 0 : fallback;
+  }
+  return v;
+}
+// QA 单测钩子：QI_RULES_ONLY=1 时只加载纯规则函数，不起 HTTP / 定时器
+if (process.env.QI_RULES_ONLY === '1') {
+  module.exports = { QI_DOC, qi, renqiOf, renqiTierOf, gapTierOf, qualityOf, addSchoolExp,
+    mainSchoolOf, schoolExpViewOf, qiBlobOf, qiHash, qiChannelGain, qiCapSingle, qiCapTotal,
+    guSchoolOf, guZhuanOf, qiFormula, qiTickOne, qiSettle, qiEnsureGame };
+  return;
+}
 function decorateEnemy(e) {
   if (!e || !e.name) return e;
   const g = MOB_GRADE[e.name];
@@ -368,6 +1035,8 @@ function _matRows(maxTurn, minTurn) {
   const out = [];
   for (const n of Object.keys(MAT_GRADE)) {
     const m = MAT_GRADE[n];
+    /* Task #3 D-01：仙材 / 已剔除 / 别名旧名一律不进凡世商铺（寨内与城内共用本入口） */
+    if (m && (m.仙材 || m.已剔除 || m.不参与图鉴)) continue;
     const t = Number(m && m['转数']) || 0;
     if (!t || t < (minTurn || 1) || t > maxTurn) continue;
     const sp = m['商铺'] || {};
@@ -566,6 +1235,11 @@ function adventureOfP(p) { return E.adventureOf(D2.冒险层效果, p.equipped |
 function lifeBonusOf(p) { return adventureOfP(p).lifeBonusDays; }
 const MATDOC = JSON.parse(fs.readFileSync(path.join(ROOT, '材料图鉴.json'), 'utf8'));
 const MAT_LIST = MATDOC.材料 || [];
+/* Task #3：材料获取方式改为直接读权威 JSON，不再依赖 engine.js 内嵌快照 */
+let MAT_SOURCE_BY_NAME = {};
+try {
+  MAT_SOURCE_BY_NAME = JSON.parse(fs.readFileSync(path.join(ROOT, '材料获取方式.json'), 'utf8').replace(/^\uFEFF/, '')).获取方式 || {};
+} catch (e) { console.log('[蛊仙传] 材料获取方式.json 未就位，回退 engine.MAT_SOURCES'); }
 // 阶段2e：四至五转蛊虫收录（独立表，不进商店池 / 掉落池；只在图鉴查 4/5 转时并入）
 const GU45DOC = JSON.parse(fs.readFileSync(path.join(ROOT, '四至五转蛊虫表.json'), 'utf8'));
 const GU_EXT = (GU45DOC.蛊虫 || []).map(x => ({
@@ -667,6 +1341,14 @@ const WORLD = {
   peddlers: store.worldGet('peddlers', null),   // v0.5.36：行商货架（每年整批换）
   stalls: store.worldGet('stalls', []),
   shared: store.worldGet('shared', {}),
+  // Task #4：宝黄天全服挂单榜 / 托管 / 服务端自增单号（world scope，随 persistWorld 落档）
+  bhtSeq: store.worldGet('bhtSeq', 0),
+  bhtListings: store.worldGet('bhtListings', []),
+  bhtEscrow: store.worldGet('bhtEscrow', {}),
+  // 工程A：全服仙蛊名额账本（按名称占额，随 persistWorld 落 world scope，订阅全服）
+  guLedger: store.worldGet('guLedger', {}),
+  // 工程B：一对一交易邀约自增号（world scope，防 offerId 碰撞）
+  guTradeSeq: store.worldGet('guTradeSeq', 0),
   startWall: Date.now()
 };
 if (!WORLD.worldChat) { WORLD.worldChat = []; persistWorld(); }
@@ -679,6 +1361,638 @@ function persistWorld() {
   store.worldSet('worldChat', WORLD.worldChat || []);
   store.worldSet('shared', WORLD.shared || {});
   store.worldSet('peddlers', WORLD.peddlers || null);   // v0.5.36：行商货架落档   // v0.4：多人悬赏榜（全服共享，先到先得）
+  store.worldSet('bhtSeq', WORLD.bhtSeq || 0);          // Task #4：宝黄天挂单号
+  store.worldSet('bhtListings', WORLD.bhtListings || []);
+  store.worldSet('bhtEscrow', WORLD.bhtEscrow || {});
+  store.worldSet('guLedger', WORLD.guLedger || {});     // 工程A：全服仙蛊名额账本（world scope）
+  store.worldSet('guTradeSeq', WORLD.guTradeSeq || 0);  // 工程B：一对一交易邀约号（world scope）
+}
+
+/* ===== 工程A：仙蛊核心系统（全部读 GUI_CONFIG，不硬编码数值） ===== */
+/** 仙蛊判定：≥6 转，或列在配置表 可炼目标清单（定仙游蛊等不在旧图鉴的新蛊） */
+function guRankOfX(name) {
+  const gr = Number(E.guRankOf(name) || (GU_BY_NAME[name] || {}).转数 || 0);
+  if (gr >= 6) return gr;
+  const row = (guiGet('炼蛊配方.可炼目标清单.条目', []) || []).find(x => x && x.名称 === name);
+  return row ? (Number(row.转) || 6) : (gr || 1);
+}
+function guIsXian(name) { return !!(name && guRankOfX(name) >= 6); }
+/** 占额对象：真蛊与消耗型占额、伪蛊不占额（读 名额账本.占额规则 / 炼蛊.仙蛊分类） */
+function guiTypeOccupies(type) {
+  return type === '真' || type === '消耗' ||
+    (type === '真·唯一仙蛊') || (type === '消耗型仙蛊');
+}
+function guOwnerId(p) { return String((p && (p.accountId || p.id)) || ''); }
+function guLedger() { WORLD.guLedger = WORLD.guLedger || {}; return WORLD.guLedger; }
+/** 查某蛊名的占额条目；无主返回 null */
+function guLedgerEntry(name) { return guLedger()[name] || null; }
+/** 占额：第三方已占则拒绝（绝不静默顶替）；本人同名升转/重建则覆盖自身条目 */
+function guLedgerOccupy(p, name, type, instId) {
+  if (!guiTypeOccupies(type)) return false;
+  const L = guLedger(), cur = L[name], me = guOwnerId(p);
+  if (cur && String(cur.持有者ID) !== me) return false;
+  L[name] = { 持有者ID: me, 类型: type, 实例ID: String(instId), 占额游戏日: WORLD.days || 0 };
+  return true;
+}
+/** 释放占额（R1 铁律）：只释放本人、实例ID 匹配（给出时）的条目 */
+function guLedgerRelease(p, name, instId) {
+  const L = guLedger(), cur = L[name], me = guOwnerId(p);
+  if (!cur || String(cur.持有者ID) !== me) return false;
+  if (instId && cur.实例ID && String(cur.实例ID) !== String(instId)) return false;
+  delete L[name];
+  return true;
+}
+/** guLedger ↔ 玩家背包实例 双向一致性自检：不一致记错误日志并自愈（不静默、不悬空） */
+function guLedgerSelfCheck(p) {
+  const L = guLedger(), inst = p.仙蛊实例 || {}, me = guOwnerId(p);
+  for (const [name, e] of Object.entries(L)) {
+    if (String(e.持有者ID) !== me) continue;            // 他人占额不动（避免误清全服条目）
+    const it = inst[e.实例ID];
+    if (!it || it.名称 !== name || !guiTypeOccupies(e.类型)) {
+      console.error('[蛊仙传][guLedger一致性] 玩家 ' + me + ' 账本条目【' + name + '】(' + e.实例ID + ') 无对应背包实例，清理悬空占额');
+      delete L[name];
+    }
+  }
+  for (const [iid, it] of Object.entries(inst)) {
+    if (!guiTypeOccupies(it.类型)) continue;             // 伪蛊不占额
+    const e = L[it.名称];
+    if (!e || String(e.实例ID) !== String(iid) || String(e.持有者ID) !== me) {
+      console.error('[蛊仙传][guLedger一致性] 玩家 ' + me + ' 占额蛊【' + it.名称 + '】(' + iid + ') 账本缺失/错主，补占额');
+      L[it.名称] = { 持有者ID: me, 类型: it.类型, 实例ID: String(iid), 占额游戏日: WORLD.days || 0 };
+    }
+  }
+}
+/** 事务快照：转化 / 交易 / 饿死等「释放旧名额+占新名额」须原子完成，异常整体回滚 */
+function guiAtomic(p, fn) {
+  const snap = {
+    inv: JSON.parse(JSON.stringify(p.inventory || {})),
+    bag: (p.bag || []).slice(),
+    inst: JSON.parse(JSON.stringify(p.仙蛊实例 || {})),
+    sat: JSON.parse(JSON.stringify(((p.aperture || {}).仙蛊饱食度) || {})),
+    warm: JSON.parse(JSON.stringify(((p.aperture || {}).仙蛊温养值) || {})),
+    zero: JSON.parse(JSON.stringify(((p.aperture || {}).仙蛊零日) || {})),
+    warn: JSON.parse(JSON.stringify(((p.aperture || {}).仙蛊警告) || {})),
+    pend: JSON.parse(JSON.stringify(((p.aperture || {}).仙蛊待饿死) || {})),
+    ledger: JSON.parse(JSON.stringify(WORLD.guLedger || {}))
+  };
+  try { return fn(); }
+  catch (e) {
+    p.inventory = snap.inv; p.bag = snap.bag; p.仙蛊实例 = snap.inst;
+    if (p.aperture) {
+      p.aperture.仙蛊饱食度 = snap.sat; p.aperture.仙蛊温养值 = snap.warm;
+      p.aperture.仙蛊零日 = snap.zero; p.aperture.仙蛊警告 = snap.warn; p.aperture.仙蛊待饿死 = snap.pend;
+    }
+    WORLD.guLedger = snap.ledger;
+    console.error('[蛊仙传][仙蛊事务回滚] ' + (e && e.message));
+    return null;
+  }
+}
+/* ---- 仙蛊实例（每只独立饱食度 / 温养值，按 实例ID 索引） ---- */
+function guInstNew(p, name, type, zhuan) {
+  p.仙蛊实例 = p.仙蛊实例 || {};
+  p.仙蛊序号 = (p.仙蛊序号 || 0) + 1;
+  const iid = String(name) + '#' + p.仙蛊序号;
+  const it = { 名称: name, 类型: type, 转: Number(zhuan) || 6, 获得日: WORLD.days || 0,
+    显示名: type === '伪' ? '伪·' + name : name };
+  p.仙蛊实例[iid] = it;
+  guiSatInit(p, iid);
+  return iid;
+}
+function guInstFind(p, name, type) {
+  for (const [iid, it] of Object.entries(p.仙蛊实例 || {}))
+    if (it.名称 === name && (!type || it.类型 === type)) return iid;
+  return null;
+}
+function guInstDrop(p, iid) {
+  const it = (p.仙蛊实例 || {})[iid]; if (!it) return null;
+  delete p.仙蛊实例[iid];
+  const a = p.aperture;
+  if (a) for (const k of ['仙蛊饱食度', '仙蛊温养值', '仙蛊零日', '仙蛊警告', '仙蛊待饿死'])
+    if (a[k]) delete a[k][iid];
+  const bi = (p.bag || []).indexOf(it.名称); if (bi >= 0) p.bag.splice(bi, 1);
+  return it;
+}
+/** 炼制消耗仙蛊主材：仅清实例与账本，不动 bag（由 refine_start 原扣蛊逻辑统一移除） */
+function guConsumeForRefine(p, name) {
+  const iid = guInstFind(p, name); if (!iid) return false;
+  const it = p.仙蛊实例[iid]; delete p.仙蛊实例[iid];
+  const a = p.aperture;
+  if (a) for (const k of ['仙蛊饱食度', '仙蛊温养值', '仙蛊零日', '仙蛊警告', '仙蛊待饿死'])
+    if (a[k]) delete a[k][iid];
+  if (guiTypeOccupies(it.类型)) guLedgerRelease(p, name, iid);
+  log(p, '炼制消耗仙蛊【' + name + '】（R1：名额已释放）');
+  return true;
+}
+/** 从投入蛊推主材类型：伪蛊投入→伪（伪不生真 E6）；真/消耗投入→真同名；纯仙材→真异名（E6 例外） */
+function guiMainTypeOfInputs(p, inputs) {
+  for (const n of (inputs || [])) {
+    const iid = guInstFind(p, n); if (!iid) continue;
+    const t = (p.仙蛊实例[iid] || {}).类型;
+    if (t === '伪') return '伪';
+    if (t === '真' || t === '消耗') return '真同名';
+  }
+  return '真异名';
+}
+/** 产物判定矩阵（炼蛊配方.产物判定规则）：返回 {类型, 有主, 拥有者, 主材类型} */
+function guiDecideProduct(p, name, mainType) {
+  const me = guOwnerId(p), e = guLedgerEntry(name);
+  const owner = e ? String(e.持有者ID) : null;
+  const ownedByOther = !!owner && owner !== me;
+  const selfHasReal = owner === me && !!guInstFind(p, name, '真');
+  const mt = mainType || '真异名';
+  let type;
+  if (mt === '伪') type = '伪';                       // 伪蛊作主材：伪不生真（E6）
+  else if (ownedByOther || selfHasReal) type = '伪';  // 目标有主（含自己已持真蛊）→ 伪
+  else if (mt === '消耗型' || mt === '消耗') type = '消耗';
+  else type = '真';                                   // 真同名/真异名/事件型 + 无主 → 真
+  return { 类型: type, 有主: ownedByOther, 拥有者: owner, 主材类型: mt };
+}
+/** 目标有主处理：绝不静默——三选项文案下发 + 写 p.仙蛊待确认 + 日志 */
+function guiNotifyOwner(p, name, ownerId, client) {
+  const pct = Math.round(guiNum('炼蛊.仙蛊分类.常驻伪蛊.威能倍率', 0) * 100);
+  const tpl = String(guiGet('目标有主处理.提醒文案口径', ''));
+  const msg = tpl.replace(/【伪·目标蛊名】/g, '伪·' + name).replace(/【目标蛊名】/g, name).replace(/N%/g, pct + '%');
+  const opts = guiGet('目标有主处理.三选项', []) || [];
+  const def = String(guiGet('目标有主处理.默认选项', 'cancel_full_refund'));
+  log(p, '目标有主：' + msg + '｜选项：' + opts.map(o => o.名 + '(' + o.id + ')').join(' / ') + '｜默认：' + def);
+  p.仙蛊待确认 = (p.仙蛊待确认 || []).concat([{ 类型: '目标有主', 蛊名: name, 占额者: ownerId,
+    文案: msg, 选项: opts, 默认: def, 日: WORLD.days || 0 }]).slice(-20);
+  if (client) client.send({ type: 'gu_owner_prompt', 蛊名: name, 文案: msg, 选项: opts, 默认: def });
+}
+/** 扣料前预检：有主默认取消（全额退料）；仅显式 choice=continue_fake 才产伪；伪主材走 E6 提示 */
+function guiPreCheck(p, name, mainType, client, choice) {
+  const dec = guiDecideProduct(p, name, mainType);
+  if (dec.主材类型 === '伪') {
+    log(p, '【' + name + '】伪蛊主材只能炼出伪蛊（伪不生真 E6）');
+    return { ok: true, type: '伪', dec };
+  }
+  if (dec.有主) {
+    guiNotifyOwner(p, name, dec.拥有者, client);
+    if (choice !== 'continue_fake') {
+      if (client) client.send({ type: 'error', msg: '【' + name + '】已有真蛊持有者，按默认取消（材料未扣）；要炼伪蛊请带 选择:"continue_fake"' });
+      return { ok: false, type: '伪', dec };
+    }
+  }
+  return { ok: true, type: dec.类型, dec };
+}
+/** 仙蛊发放（grantGu ≥6 转分支）：走产物矩阵 + 名额账本，按真/伪/消耗型发放 */
+function grantXianGu(p, name, source, zhuan, opts) {
+  opts = opts || {};
+  const dec = guiDecideProduct(p, name, opts.主材类型 || '真异名');
+  let type = opts.类型 || dec.类型;
+  // 有主且未显式选择继续炼伪 → 绝不静默产出
+  if (dec.有主 && type !== '伪' && opts.选择 !== 'continue_fake' && !opts.允许伪) {
+    guiNotifyOwner(p, name, dec.拥有者);
+    log(p, '【' + name + '】名额已被第三方占用，本次未产出（目标有主：默认取消）');
+    return null;
+  }
+  if (dec.有主 && type === '真') type = '伪';          // 兜底：真蛊绝不并存
+  const iid = guInstNew(p, name, type, zhuan);
+  if (guiTypeOccupies(type) && !guLedgerOccupy(p, name, type, iid)) {
+    // 占额失败（第三方先到）→ 降级伪蛊，不静默、不并存
+    delete p.仙蛊实例[iid];
+    const fakeIid = guInstNew(p, name, '伪', zhuan);
+    guiNotifyOwner(p, name, dec.拥有者);
+    p.bag = (p.bag || []).concat([name]);
+    log(p, '【' + name + '】占额失败，本次产出【伪·' + name + '】（威能 ' +
+      Math.round(guiNum('炼蛊.仙蛊分类.常驻伪蛊.威能倍率', 0) * 100) + '%）');
+    guLedgerSelfCheck(p);
+    return fakeIid;
+  }
+  p.bag = (p.bag || []).concat([name]);
+  const it = p.仙蛊实例[iid];
+  log(p, '获得' + (type === '伪' ? '伪蛊' : type === '消耗' ? '消耗型仙蛊' : '仙蛊') +
+    '【' + it.显示名 + '】' + (source ? '（' + source + '）' : '') +
+    (guiTypeOccupies(type) ? ' · 已占全服唯一名额' : ' · 伪蛊不占名额'));
+  guLedgerSelfCheck(p);
+  return iid;
+}
+/** 名额释放统一入口（R1）：任何「不复存在」情形都清占额；保护边界只针对被动饿死 */
+function guiReleaseGu(p, name, reason, instId) {
+  const iid = instId || guInstFind(p, name);
+  if (!iid) return false;
+  const it = (p.仙蛊实例 || {})[iid]; if (!it) return false;
+  guInstDrop(p, iid);
+  if (guiTypeOccupies(it.类型)) guLedgerRelease(p, name, iid);
+  log(p, '【' + it.显示名 + '】因' + reason + '不复存在' + (guiTypeOccupies(it.类型) ? '，名额已释放（R1）' : ''));
+  guLedgerSelfCheck(p);
+  return true;
+}
+/** 名额转移（供工程B 一对一交易调用；本轮不实现成交逻辑）：卖方释放 + 买方占额 + 实例转移同事务 */
+function guiTransferQuota(seller, buyer, name, instId) {
+  const iid = instId || guInstFind(seller, name);
+  const it = iid && (seller.仙蛊实例 || {})[iid];
+  if (!it || !guiTypeOccupies(it.类型)) return false;
+  if (guOwnerId(seller) === guOwnerId(buyer)) return false;
+  if (!guLedgerEntry(name) || String(guLedgerEntry(name).持有者ID) !== guOwnerId(seller)) return false;
+  let ok = false;
+  guiAtomic(seller, () => {
+    delete seller.仙蛊实例[iid];
+    if (!guLedgerRelease(seller, name, iid)) throw new Error('卖方名额释放失败');
+    const ni = guInstNew(buyer, name, it.类型, it.转);
+    if (!guLedgerOccupy(buyer, name, it.类型, ni)) throw new Error('买方占额失败（目标有主）');
+    buyer.bag = (buyer.bag || []).concat([name]);
+    ok = true;
+  });
+  if (ok) { guLedgerSelfCheck(seller); guLedgerSelfCheck(buyer); }
+  return ok;
+}
+/* ===== 工程B：P0 仙材消耗三 sink + 一对一仙蛊交易（数值全读表，不硬编码） ===== */
+/** 材料转数：仅认 仙材渠道.json 中『转数材料===true 且 落点=背包材料』的条目，返回仙转数（否则 0） */
+function xcZhuanOf(name) {
+  const m = XC_MATS().find(x => x && x.材料名 === name && x.转数材料 === true && x.落点 === '背包材料');
+  return m ? (Number(m.仙转数) || 0) : 0;
+}
+/** 背包内转数材料清单 [{名,转,数}]，按转数降序；仙元石等非转数货币不入列 */
+function xcTurnMatsInBag(p) {
+  const out = [];
+  for (const [name, qty] of Object.entries((p && p.inventory) || {})) {
+    const z = xcZhuanOf(name), n = Math.floor(Number(qty) || 0);
+    if (z >= 6 && n > 0) out.push({ 名: name, 转: z, 数: n });
+  }
+  out.sort((a, b) => b.转 - a.转);
+  return out;
+}
+/** SINK5/SINK2 硬门槛：六转升仙 + 有仙窍 + 站炼道大阵格（复用 炼蛊.地点校验 / arrayStandInfo） */
+function guiStandReason(p) {
+  if (!xianGateOk(p)) return '须六转升仙并有仙窍才能进行仙材操作';
+  if (guiGet('炼蛊.地点校验.必须站炼道大阵格', true) !== true) return '';
+  if (!arrayStandInfo(p).命中) return arrayHint() || '须先入仙窍并站到炼道大阵格上';
+  return '';
+}
+/** SINK3 门槛：六转升仙 + 有仙窍（不要求站阵） */
+function guiFudiReason(p) {
+  return xianGateOk(p) ? '' : '须六转升仙并有仙窍才能升格福地';
+}
+/** 按游戏日取仙材账本子账（p.仙材账本.<key>[游戏日]） */
+function guiDailyLedger(p, key) {
+  const L = xcLedger(p);
+  L[key] = L[key] || {};
+  const d = String(Math.floor(WORLD.days || 0));
+  L[key][d] = Number(L[key][d]) || 0;
+  return { L, d };
+}
+/** SINK2 阵纹准备（不扣料）：目标转数读配方转数/产物转数，需 N 件转数≥目标的仙材；低转优先保留高转 */
+function guiZhenPrep(p, recipe, want) {
+  const out = { on: false, need: 0, z: 0, plan: [], bonus: 0, refund: 0, err: '' };
+  if (!want) return out;
+  if (!arrayStandInfo(p).命中) { out.err = arrayHint() || '须站到炼道大阵格上才能使用阵纹耗材'; return out; }
+  const z = Math.max(6, Math.min(9, Number(recipe && recipe.转数) || guRankOfX(recipe && recipe.输出) || 6));
+  const need = Math.floor(guiNum('仙材消耗P0.阵纹耗材.消耗.按目标转数.' + z, 0));
+  if (!(need > 0)) { out.err = '阵纹耗材配置缺失（目标 ' + z + ' 转）'; return out; }
+  out.z = z; out.need = need;
+  // 配方主料先占位，避免阵纹与配方重复计同一件仙材
+  const avail = {};
+  for (const m of xcTurnMatsInBag(p)) if (m.转 >= z) avail[m.名] = m.数;
+  for (const m of ((recipe && recipe.材料) || [])) {
+    const c = canonMatName(m);
+    if (avail[c]) { avail[c] = Math.max(0, avail[c] - 1); if (!avail[c]) delete avail[c]; }
+  }
+  const cand = Object.keys(avail).map(n => ({ 名: n, 转: xcZhuanOf(n), 数: avail[n] })).sort((a, b) => a.转 - b.转);
+  let left = need;
+  for (const c of cand) { if (left <= 0) break; const take = Math.min(left, c.数); if (take > 0) { out.plan.push({ 名: c.名, 数: take }); left -= take; } }
+  if (left > 0) { out.err = '阵纹耗材不足：需 ' + need + ' 件转数≥' + z + ' 的仙材（还差 ' + left + ' 件）'; return out; }
+  out.on = true;
+  out.bonus = guiNum('仙材消耗P0.阵纹耗材.收益.阵纹稳固加成', 0);
+  out.refund = guiNum('仙材消耗P0.阵纹耗材.收益.失败返还提升', 0);
+  return out;
+}
+function guiZhenDeduct(p, plan) { for (const x of (plan || [])) matDeduct(p, x.名, x.数); }
+/** SINK5 拆解核心（唯一实现）：gu_manage op=salvage / 工坊 chaijie / 经营深化月结自动拆解 均复用本函数。
+ *  opts.免站位=true 仅供月结自动拆解（管家职能，不要求玩家当时站阵）；玩家主动入口一律走硬站位校验。 */
+function guiSalvageDo(p, name0, opts) {
+  opts = opts || {};
+  const name = canonMatName(String(name0 || ''));
+  const zhuan = xcZhuanOf(name);
+  if (zhuan < 6) return { ok: false, msg: '只能拆解仙材渠道登记的转数仙材（六转及以上）' };
+  if (!opts.免站位) {
+    const sr = guiStandReason(p);
+    if (sr) return { ok: false, msg: sr };
+  }
+  const cap = Math.floor(guiNum('仙材消耗P0.拆解回收.每日上限.件数', 0));
+  if (!(cap > 0)) return { ok: false, msg: '拆解回收每日上限配置缺失' };
+  const { L, d } = guiDailyLedger(p, '拆解');
+  if (Number(L.拆解[d] || 0) >= cap) return { ok: false, msg: '今日拆解已达上限 ' + cap + ' 件（' + (L.拆解[d] || 0) + '/' + cap + '）' };
+  if (matOwnCount(p, name) < 1) return { ok: false, msg: '背包里没有【' + name + '】' };
+  const out = Math.floor(guiNum('仙材消耗P0.拆解回收.产出.按转数.' + zhuan, 0));
+  if (!(out > 0)) return { ok: false, msg: '【' + name + '】（' + zhuan + ' 转）无可拆解产出配置' };
+  // 仙元石纪律自检：配置明令不得产仙元石/凡间元石
+  if (guiGet('仙材消耗P0.拆解回收.产出.产仙元石', true) !== false ||
+      guiGet('仙材消耗P0.拆解回收.产出.产凡间元石', true) !== false)
+    return { ok: false, msg: '拆解配置异常：不得产出仙元石/凡间元石' };
+  const stoneBefore = Number(p.xianyuanStone) || 0, moraiBefore = Number(p.stones) || 0;
+  matDeduct(p, name, 1);
+  L.拆解[d] = Number(L.拆解[d] || 0) + 1;
+  p.xianyuan = Math.max(0, Number(p.xianyuan) || 0) + out;
+  const msg = '拆解仙材【' + name + '】(' + zhuan + '转) → 仙元 +' + out +
+    '（今日 ' + L.拆解[d] + '/' + cap + ' 件；不产仙元石）';
+  log(p, msg);
+  return { ok: true, msg, 材料: name, 转数: zhuan, 产出仙元: out, 今日件数: L.拆解[d], 每日上限: cap,
+    仙元石未变: (Number(p.xianyuanStone) || 0) === stoneBefore, 凡间元石未变: (Number(p.stones) || 0) === moraiBefore };
+}
+/** 经营深化：月结自动拆解——p.inventory[仙材] ≥ 阈值时溢出部分走 SINK5（免站位，受日上限约束），阈值默认 0=关闭；按 m 幂等由调用方保证 */
+function guiAutoSalvageMonthly(p, m) {
+  const st = stewardStateOf(p); if (!st || !st.启用) return 0;
+  const th = Math.max(0, Math.floor(Number(st.策略.自动拆解阈值) || 0));
+  if (!(th > 0)) return 0;                       // 0=关闭，不动库存
+  let done = 0;
+  for (const mat of xcTurnMatsInBag(p)) {
+    let overflow = Math.floor(mat.数) - th;
+    while (overflow > 0) {
+      const r = guiSalvageDo(p, mat.名, { 免站位: true });
+      if (!r.ok) break;                          // 日限/配置缺失则本月不再拆，不倒扣
+      overflow--; done++;
+    }
+  }
+  if (done) log(p, '管家月结自动拆解（第 ' + (m + 1) + ' 月，阈值 ' + th + '）：溢出 ' + done + ' 件仙材 → 仙元（走 SINK5，不产仙元石）');
+  return done;
+}
+/** SINK2 失败返还提升：把『死亡』档一部分转为『完好』档（加算百分点，非乘算；不破坏 30/60/10 基线结构） */
+function guiRefineFailureWithRefund(rnd, bonus) {
+  const F = E.U2.FAIL;
+  const death = Math.max(0, Number(F.death) || 0), damaged = Math.max(0, Number(F.damaged) || 0);
+  const boost = Math.min(Math.max(0, Number(bonus) || 0), death);
+  const r = rnd();
+  if (r < death - boost) return 'death';
+  if (r < death + damaged) return 'damaged';
+  return 'intact';
+}
+/** SINK3 升格准备：下一品级/消耗/经营日软条件全读表；材料转数须恰好等于目标转数 */
+function guiUpgradePrep(p) {
+  const order = ((XC_NUM().品级顺序 || ['小', '中', '上', '特等']).slice());
+  const cur = String((p.aperture || {}).品级 || order[0]);
+  const i = order.indexOf(cur);
+  const out = { ok: false, cur, next: '', z: 0, need: 0, days: 0, minDays: 0, plan: [], err: '' };
+  if (i < 0 || i >= order.length - 1) { out.err = '福地已是最高品级（' + cur + '），无法再升格'; return out; }
+  out.next = order[i + 1];
+  const key = cur + '升' + out.next;
+  if (guiGet('仙材消耗P0.福地升格.消耗.' + key, null) == null) { out.err = '福地升格配置缺失：' + key; return out; }
+  out.z = Math.floor(guiNum('仙材消耗P0.福地升格.消耗.' + key + '.仙材转数', 0));
+  out.need = Math.floor(guiNum('仙材消耗P0.福地升格.消耗.' + key + '.件数', 0));
+  if (!(out.z >= 6) || !(out.need > 0)) { out.err = '福地升格配置异常：' + key; return out; }
+  out.minDays = Math.floor(guiNum('仙材消耗P0.福地升格.软条件.最短经营游戏日', 0));
+  out.days = Math.max(0, Math.floor(WORLD.days || 0) - Math.floor((p.aperture || {}).起 || 0));
+  if (out.minDays > 0 && out.days < out.minDays) {
+    out.err = '福地经营未满 ' + out.minDays + ' 游戏日（当前 ' + out.days + '），暂不可升格'; return out;
+  }
+  const have = {};
+  for (const m of xcTurnMatsInBag(p)) if (m.转 === out.z) have[m.名] = m.数;
+  let left = out.need;
+  for (const [n, c] of Object.entries(have)) { if (left <= 0) break; const take = Math.min(left, c); if (take > 0) { out.plan.push({ 名: n, 数: take }); left -= take; } }
+  if (left > 0) { out.err = '升格材料不足：需 ' + out.need + ' 件 ' + out.z + ' 转仙材（还差 ' + left + ' 件）'; return out; }
+  out.ok = true;
+  return out;
+}
+/** 一对一交易冷却：同对手 N 游戏日内不得重复交易同一蛊名（读 防刷上限.一对一交易冷却.同对手）；commit 成功后落账 */
+function guiTradeCooldown(p, buyer, name, commit) {
+  const cd = Math.max(0, Math.floor(guiNum('防刷上限.一对一交易冷却.同对手', 0)));
+  if (!(cd > 0)) return '';
+  const day = Math.floor(WORLD.days || 0), L = xcLedger(p), R = xcLedger(buyer);
+  L.交易冷却 = L.交易冷却 || {}; R.交易冷却 = R.交易冷却 || {};
+  const k1 = guOwnerId(buyer) + '|' + name, k2 = guOwnerId(p) + '|' + name;
+  const wait = Math.max(Number(L.交易冷却[k1] || 0), Number(R.交易冷却[k2] || 0));
+  if (wait > day) return '同一对手 ' + cd + ' 游戏日内不得重复交易【' + name + '】（还需 ' + Math.ceil(wait - day) + ' 日）';
+  if (commit) { L.交易冷却[k1] = day + cd; R.交易冷却[k2] = day + cd; }
+  return '';
+}
+/* ---- 工程B/R2：两阶段 offer/accept 状态机（卖方发起=第一确认，买方 accept=第二确认；不接受代传确认标志） ----
+ * 口径：卖方发起 offer 的动作本身即视为卖方二次确认；买方必须用自己的连接 accept 才算第二确认。
+ *       任何 msg.买方确认 / msg.卖方确认 一律不作为成交依据（防止一方伪造另一方确认）。 */
+/** 邀约有效期游戏日：配置若有 仙蛊交易.一对一交易.邀约有效期游戏日 则读表；否则用可调默认值 3（禁止散落魔法数字） */
+const GUI_TRADE_OFFER_DAYS_DEFAULT = 3;
+function guiTradeOfferDays() {
+  const cfg = guiGet('仙蛊交易.一对一交易', {}) || {};
+  const n = Number(cfg.邀约有效期游戏日);
+  return isFinite(n) && n > 0 ? Math.floor(n) : GUI_TRADE_OFFER_DAYS_DEFAULT;
+}
+/** 单个买方同时持有的邀约上限（防堆积；超出淘汰最早一条） */
+const GUI_TRADE_OFFER_MAX = 5;
+/** 创建邀约：记录写到【买方】仙蛊交易邀约（权威）+【卖方】仙蛊交易发出（镜像，供取消/清理），不发生名额转移 */
+function guiTradeOfferCreate(seller, buyer, name, iid, remind) {
+  const day = Math.floor(WORLD.days || 0);
+  WORLD.guTradeSeq = (Number(WORLD.guTradeSeq) || 0) + 1;
+  const offerId = 'guoffer-' + WORLD.guTradeSeq;
+  const offer = { offerId, 卖方ID: guOwnerId(seller), 买方ID: guOwnerId(buyer), 蛊名: String(name),
+    实例ID: String(iid), 强提醒: remind, 发起日: day, 过期日: day + guiTradeOfferDays() };
+  buyer.仙蛊交易邀约 = buyer.仙蛊交易邀约 || {};
+  seller.仙蛊交易发出 = seller.仙蛊交易发出 || {};
+  // 同一卖方+蛊名的旧邀约先覆盖，避免重复堆积
+  for (const [oid, o] of Object.entries(buyer.仙蛊交易邀约))
+    if (o && o.卖方ID === offer.卖方ID && o.蛊名 === offer.蛊名) guiTradeOfferClear(seller, buyer, oid);
+  const keys = Object.keys(buyer.仙蛊交易邀约);
+  while (keys.length >= GUI_TRADE_OFFER_MAX) guiTradeOfferClear(seller, buyer, keys.shift());
+  buyer.仙蛊交易邀约[offerId] = offer;
+  seller.仙蛊交易发出[offerId] = { 买方ID: offer.买方ID, 蛊名: offer.蛊名, 发起日: day, 过期日: offer.过期日 };
+  return offer;
+}
+/** 清理邀约（成交 / 取消 / 过期）：双边镜像一并删除 */
+function guiTradeOfferClear(seller, buyer, offerId) {
+  if (buyer && buyer.仙蛊交易邀约) delete buyer.仙蛊交易邀约[offerId];
+  if (seller && seller.仙蛊交易发出) delete seller.仙蛊交易发出[offerId];
+}
+/** 买方 accept 时从【买方本人】邀约表取记录并做全量复核（存在/未过期/卖方仍持额/非同账号关联/冷却） */
+function guiTradeOfferCheck(p, seller, offer) {
+  const day = Math.floor(WORLD.days || 0);
+  if (!offer) return '邀约不存在或已处理';
+  if (String(offer.买方ID) !== guOwnerId(p)) return '邀约买方与当前账号不符';
+  if (day > Number(offer.过期日 || 0)) return '邀约已过期';
+  if (!seller) return '卖方账号不存在';
+  if (guOwnerId(seller) !== String(offer.卖方ID)) return '邀约卖方不匹配';
+  if (guOwnerId(seller) === guOwnerId(p)) return '同账号拒绝：不能与自己交易仙蛊';
+  if (guTradeRelated(seller, p)) return '关联账号拒绝：买卖双方关联账号交集非空';
+  const entry = guLedgerEntry(offer.蛊名);
+  if (!entry || String(entry.持有者ID) !== guOwnerId(seller)) return '卖方已失去该蛊名额，交易取消';
+  if (String(entry.实例ID) !== String(offer.实例ID)) return '蛊实例已变更，交易取消';
+  if (!guInstFind(seller, offer.蛊名)) return '卖方已无该蛊实例，交易取消';
+  const coolWhy = guiTradeCooldown(seller, p, offer.蛊名, false);
+  if (coolWhy) return coolWhy;
+  return '';
+}
+/** 一对一交易强提醒四要素文案：按 仙蛊交易.一对一交易.强提醒文案口径 模板替换，随意图下发 */
+function guTradeReminder(name, sellerId, buyerId) {
+  const tpl = String(guiGet('仙蛊交易.一对一交易.强提醒文案口径', ''));
+  const seller = String((playerOf(sellerId) || {}).nick || sellerId), buyer = String((playerOf(buyerId) || {}).nick || buyerId);
+  const msg2 = tpl.replace(/【蛊名】/g, String(name)).replace(/【卖方】/g, seller).replace(/【买方】/g, buyer);
+  return { 文案: msg2, 要素: (guiGet('仙蛊交易.一对一交易.强提醒要素', []) || []).slice(), 蛊名: String(name), 卖方: sellerId, 买方: buyerId };
+}
+/** 关联账号交集：双方 关联账号 数组（可选字段）互含对方 ID 或交集非空 → 拒绝（防对倒，复用宝黄天口径） */
+function guTradeRelated(p, buyer) {
+  const a = new Set((Array.isArray(p.关联账号) ? p.关联账号 : []).map(String).concat([guOwnerId(p)]));
+  const b = new Set((Array.isArray(buyer.关联账号) ? buyer.关联账号 : []).map(String).concat([guOwnerId(buyer)]));
+  for (const x of a) if (b.has(x)) return true;
+  return false;
+}
+/** 拆分对倒标记：记录 交易对手[{id,额,日}]，30 游戏日内同对手等额 ≥3 次 → 待审（不自动拦截） */
+function guTradeWashMark(p, buyer, amount) {
+  const day = Math.floor(WORLD.days || 0), span = 30;
+  const L = xcLedger(p), R = xcLedger(buyer);
+  const peer = guOwnerId(buyer), mine = guOwnerId(p);
+  const rec = c => Array.isArray(c.交易对手) ? c.交易对手.filter(x => x && x.额 === amount && Math.abs(day - (Number(x.日) || 0)) <= span) : [];
+  L.交易对手 = (Array.isArray(L.交易对手) ? L.交易对手 : []).concat([{ id: peer, 额: amount, 日: day }]).slice(-40);
+  R.交易对手 = (Array.isArray(R.交易对手) ? R.交易对手 : []).concat([{ id: mine, 额: amount, 日: day }]).slice(-40);
+  // L 账本同时记录「卖出给 peer」与「从 peer 买入」，故只按 L 的 id=peer 计数即为双向次数
+  const n = rec(L).filter(x => x.id === peer).length;
+  if (n >= 3) { L.对倒待审 = true; R.对倒待审 = true; log(p, '【' + peer + '】30 日内等额仙蛊交换 ' + n + ' 次，标记待审（不自动拦截）'); }
+  return n;
+}
+/* ---- 饱食度两阶段状态机（字段路径全部读 饱食度） ---- */
+function guiSatRange() { const r = guiGet('饱食度.范围', [0, 100]); return [Number(r[0]) || 0, Number(r[1]) || 100]; }
+function guiSatGet(p, iid) { return Number(((p.aperture || {}).仙蛊饱食度 || {})[iid] || 0); }
+function guiSatInit(p, iid) {
+  if (!p.aperture) return;
+  const a = p.aperture, full = guiNum('饱食度.满值', 100);
+  a.仙蛊饱食度 = a.仙蛊饱食度 || {}; a.仙蛊温养值 = a.仙蛊温养值 || {};
+  a.仙蛊饱食度[iid] = full; a.仙蛊温养值[iid] = 0;
+}
+function guiWarn(p, iid, node, text, day) {
+  const a = p.aperture; if (!a) return;
+  a.仙蛊警告 = a.仙蛊警告 || {};
+  const w = a.仙蛊警告[iid] = a.仙蛊警告[iid] || {};
+  if (w[node]) return;
+  w[node] = Number(day) || WORLD.days || 0;
+  log(p, '【饱食度警告·' + node + '】' + text);
+}
+/** 饱食度增减：归零进沉睡（不销毁/不降转数）；喂食从 0 恢复即退出沉睡并清宽限期 */
+function guiSatChange(p, iid, delta, day, reason) {
+  const a = p.aperture; if (!a || !iid) return 0;
+  const [lo, hi] = guiSatRange();
+  a.仙蛊饱食度 = a.仙蛊饱食度 || {};
+  const before = Number(a.仙蛊饱食度[iid] || 0);
+  const v = Math.max(lo, Math.min(hi, before + Number(delta || 0)));
+  a.仙蛊饱食度[iid] = v;
+  const it = (p.仙蛊实例 || {})[iid] || {};
+  const label = it.显示名 || it.名称 || iid;
+  if (v === lo && before > lo) {
+    a.仙蛊零日 = a.仙蛊零日 || {}; a.仙蛊零日[iid] = Number(day) || WORLD.days || 0;
+    guiWarn(p, iid, '沉睡进入时', '【' + label + '】饱食度归零，进入沉睡：不能施放、不提供被动（蛊未消失、转数不变）', day);
+  }
+  if (v > lo && before === lo) {
+    if (a.仙蛊零日) delete a.仙蛊零日[iid];
+    if (a.仙蛊待饿死) delete a.仙蛊待饿死[iid];
+    if (a.仙蛊警告) delete a.仙蛊警告[iid];
+    log(p, '【' + label + '】喂食后退出沉睡（' + (reason || '') + '）');
+  }
+  return v;
+}
+/** 喂食：按转数恢复 + 按比例补温养值（两字段独立结算） */
+function guiFeed(p, iid, mat) {
+  const it = (p.仙蛊实例 || {})[iid]; if (!it) return { ok: false, msg: '没有这只仙蛊实例' };
+  const z = Number(it.转) || 6;
+  const gain = guiNum('饱食度.喂食.按转数恢复.' + z, 0);
+  if (!gain) return { ok: false, msg: '该转数仙蛊的喂食恢复量未配置' };
+  // 仙蛊转数为 6~9：必须读 仙材渠道.json.仙转数（xcZhuanOf），不能用读凡级材料总表 1~5 的 matTurnOf
+  if (!mat || xcZhuanOf(mat) < z) return { ok: false, msg: '喂食须用转数≥' + z + ' 的仙材' };
+  if (Number((p.inventory || {})[mat] || 0) < 1) return { ok: false, msg: '缺少喂食材料【' + mat + '】' };
+  matDeduct(p, mat, 1);
+  guiSatChange(p, iid, gain, WORLD.days, '喂食');
+  const a = p.aperture;
+  a.仙蛊温养值 = a.仙蛊温养值 || {};
+  const add = Math.round(gain * guiNum('饱食度.喂食.温养值补充比例', 0));
+  a.仙蛊温养值[iid] = Math.max(0, Number(a.仙蛊温养值[iid] || 0) + add);
+  return { ok: true, msg: '喂食【' + it.显示名 + '】：饱食度 +' + gain + '，温养值 +' + add };
+}
+/** 真蛊饿死二次确认通过 / 伪蛊与消耗型直接销毁；任何饿死都释放名额（R1） */
+function guiStarveExec(p, iid, day, reason) {
+  const it = (p.仙蛊实例 || {})[iid]; if (!it) return false;
+  const name = it.名称, type = it.类型, label = it.显示名 || name;
+  guiAtomic(p, () => { guInstDrop(p, iid); if (guiTypeOccupies(type)) guLedgerRelease(p, name, iid); });
+  log(p, '【' + label + '】饱食度持续为 0 超宽限期，饿死销毁（' + reason + '）' +
+    (guiTypeOccupies(type) ? '，名额已释放，他人可再炼同名真蛊' : ''));
+  guLedgerSelfCheck(p);
+  return true;
+}
+/** 月结衰减 + 宽限期扫描（月结循环内按虚拟日调用，离线补结幂等） */
+function guiSatMonthly(p, day) {
+  const a = p.aperture; if (!a) return;
+  const dec = guiNum('饱食度.消耗.月结自然衰减', 0);   // 表内为负值（如 -15），直接作为增量
+  for (const iid of Object.keys(p.仙蛊实例 || {})) guiSatChange(p, iid, dec, day, '月结自然衰减');
+  const zeroSince = a.仙蛊零日 || {};
+  for (const iid of Object.keys(p.仙蛊实例 || {})) {
+    const it = p.仙蛊实例[iid];
+    if (guiSatGet(p, iid) !== (guiSatRange()[0])) continue;
+    const since = zeroSince[iid] != null ? Number(zeroSince[iid]) : Number(day);  // 0 是合法起算日，不能用 || 兜底
+    const gp = it.类型 === '真' ? '真蛊' : it.类型 === '消耗' ? '消耗型仙蛊' : '伪蛊';
+    const grace = guiNum('饱食度.宽限期.' + gp, 0);
+    const elapsed = Math.max(0, Number(day) - since);
+    if (grace > 0 && elapsed >= grace / 2)
+      guiWarn(p, iid, '宽限期过半时', '【' + (it.显示名 || it.名称) + '】饱食度持续归零 ' + elapsed + ' 日，宽限期过半', day);
+    if (!grace || elapsed <= grace) continue;
+    if (it.类型 === '真') {
+      a.仙蛊待饿死 = a.仙蛊待饿死 || {};
+      if (!a.仙蛊待饿死[iid]) {
+        a.仙蛊待饿死[iid] = Number(day) || WORLD.days || 0;
+        guiWarn(p, iid, '饿死执行前', '【' + it.名称 + '】（真）已超宽限期，须二次确认是否饿死并释放名额', day);
+      }
+      continue;                                        // 真蛊须二次确认，不自动执行
+    }
+    guiStarveExec(p, iid, day, '月结自动');             // 伪蛊/消耗型直接销毁
+  }
+}
+/** 事件型配方（孕育/化蝶）：材料齐备即触发、无成功率、须站炼道大阵格（硬门槛） */
+function guiRunEvent(p, id, client, choice) {
+  const rec = (guiGet('炼蛊配方.事件型配方', []) || []).find(r => r && r.id === id);
+  if (!rec) return { ok: false, msg: '未知事件配方：' + id };
+  if (!arrayStandInfo(p).命中) return { ok: false, msg: '须先入仙窍并站到炼道大阵格上才能炼制仙蛊' };
+  const target = rec.产物, mainType = '事件型';
+  const pre = guiPreCheck(p, target, mainType, client, choice);
+  if (!pre.ok) return { ok: false, msg: '【' + target + '】目标有主，已取消（材料未扣）' };
+  const inputs = rec.recipeInputs || [];
+  const needShenyou = id === 'EVENT_DINGXIANYOU';
+  let shenIid = null;
+  if (needShenyou) {
+    shenIid = guInstFind(p, '神游蛊');
+    if (!shenIid) return { ok: false, msg: '缺少主材【神游蛊】' };
+  }
+  for (const x of inputs) {
+    if (x.materialKey === '神游蛊') continue;
+    const q = Math.max(1, Number(x.数量) || 1);
+    if (Number((p.inventory || {})[x.materialKey] || 0) < q)
+      return { ok: false, msg: '缺少材料【' + x.materialKey + '】×' + q };
+  }
+  let result = null;
+  guiAtomic(p, () => {
+    for (const x of inputs) {
+      if (x.materialKey === '神游蛊') continue;
+      if (matDeduct(p, x.materialKey, Math.max(1, Number(x.数量) || 1)) > 0)
+        throw new Error('材料扣除失败：' + x.materialKey);
+    }
+    if (needShenyou) {
+      guInstDrop(p, shenIid);                            // 神游蛊本体消耗
+      guLedgerRelease(p, '神游蛊', shenIid);              // 释放神游蛊名额（76947）
+    }
+    const iid = grantXianGu(p, target, rec.名 || id, guRankOfX(target),
+      { 类型: pre.type, 主材类型: mainType, 允许伪: true }); // 与释放同事务占额定仙游蛊名额
+    if (!iid) throw new Error('产物发放失败');
+    result = { iid, type: pre.type };
+  });
+  if (!result) return { ok: false, msg: '事务失败，名额与材料已回滚' };
+  return { ok: true, msg: '【' + target + '】' + (needShenyou ? '化蝶' : '孕育') + '成功', ...result };
+}
+/** 仙元溢出凝结比例：读 升仙.json.仙元.仙元石比.六转（本表 溢出凝结 指定的口径） */
+function guiOverflowRatio() {
+  const m = (ASCEND_DOC.仙元 || {}).仙元石比 || { 六转: 1 };
+  const n = Number(m['六转']);
+  return isFinite(n) && n > 0 ? n : 1;
+}
+/** 仙元年结：每 12 次月结触发一次，年产/上限按品级读表，溢出按六转比凝结仙元石 */
+function guiYearSettle(p, year) {
+  const a = p.aperture; if (!a) return;
+  const grade = a.品级 || '小';
+  const annual = guiNum('仙元.年产量.' + grade, 0), cap = guiNum('仙元.仙元上限.' + grade, 0);
+  if (!annual || !cap) { console.warn('[蛊仙传][仙蛊表缺字段] 仙元.年产量/上限.' + grade + '，年结跳过'); return; }
+  p.xianyuan = Math.max(0, Number(p.xianyuan) || 0) + annual;
+  a.账本 = a.账本 || { 仙元: 0, 上月: 0, 累计: 0 };
+  a.账本.上月 = annual; a.账本.仙元 = (a.账本.仙元 || 0) + annual; a.账本.累计 = (a.账本.累计 || 0) + annual;
+  let condensed = 0;
+  if (p.xianyuan > cap) {
+    const over = p.xianyuan - cap;
+    condensed = Math.floor(over * guiOverflowRatio());
+    p.xianyuan = cap;
+    p.xianyuanStone = Math.max(0, Number(p.xianyuanStone) || 0) + condensed;
+  }
+  p.xianyuanMax = cap; a.上次年结 = year;
+  log(p, '仙窍年结（第 ' + (year + 1) + ' 年）：仙元 +' + annual + '（' + grade + '品级年产），' +
+    p.xianyuan + '/' + cap + (condensed ? '，溢出凝结仙元石 +' + condensed : ''));
 }
 
 // ---------- 连接与在线表 ----------
@@ -691,7 +2005,7 @@ const playerCache = new Map();  // accountId -> 同一份 player 对象（命令
 const grace = new Map();        // accountId -> 已断开但仍保留现场的 client
 // 可用环境变量调参（自检也用这个口子缩短等待），下限 5 秒防止误配成 0
 const GRACE_SPAR_MS = Math.max(5000, Number(process.env.QM_GRACE_SPAR_MS) || 20 * 1000);
-const GRACE_IDLE_MS = Math.max(5000, Number(process.env.QM_GRACE_IDLE_MS) || 120 * 1000);
+const GRACE_IDLE_MS = Math.max(5000, Number(process.env.QM_GRACE_IDLE_MS) || 30 * 1000); // 压测报告 §四：120s→30s，等效容量约 +30%
 /* v0.4.14：按 E 盘「按核查后转数重新分类」权威名单（634 条/635 名）收敛后，
  * 从游戏里删掉的 12 只。值 = 删除时的转数，用于老存档退元石（20 × 转数）。
  *   名单查无 11：传奇蛊（稀有度称谓非蛊）、力气仙蛊（仙蛊名误入）、灵涎蛊/熊力蛊（参考蛊不入正表）、
@@ -959,74 +2273,295 @@ function isSlavePath(p) {
   return false;
 }
 /* ================= 新系统：升仙 / 仙窍 / 荒兽 ================= */
-function renqiOf(p) {
-  const lv = E.levelStats(p.zhuan || 1, p.xiao || 0);
-  const soulT = E.soulTier(soulOf(p));
-  const guCnt = (p.refinedGu || []).length;
-  const days = Math.floor(WORLD.days || 0);
-  return Math.round(lv.power / 40 + (p.zhuan || 1) * 8 + soulT * 14 + Math.min(20, guCnt) * 2 + Math.min(20, days / 30));
+/* ===== v0.6.3：人气锁定 + 三气判读 + 流派境界（数值一律读 QI_DOC） ===== */
+function qiNum(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+function qiRound1(v) {
+  const d = Math.max(0, Math.floor(qiNum(qi('人气.上限显示小数位'))));
+  const k = Math.pow(10, d);
+  return Math.round(qiNum(v) * k) / k;
 }
-/* ===== r9 升仙细化（照原著）：纳气平衡 / 品级评分 / 福地信息 ===== */
-/** 纳气带宽：5 + floor(人气/40)（人气越高，三气可容忍的差距越大） */
-function ascendBandOf(人气) { return 5 + Math.floor((Number(人气) || 0) / 40); }
-/** 三气极差 */
-function ascendSpreadOf(a) { const n = (a && a.纳气) || {}; const vs = [n.天气 || 0, n.地气 || 0, n.人气 || 0]; return Math.max.apply(null, vs) - Math.min.apply(null, vs); }
-/** 三气均量（「融合的天地人三气越多，福地越高等」） */
-function ascendAvgOf(a) { const n = (a && a.纳气) || {}; return ((n.天气 || 0) + (n.地气 || 0) + (n.人气 || 0)) / 3; }
-/** 平衡：三气都 ≥ 50 且极差 ≤ 带宽（之后即可放蛊） */
-function ascendBalancedOf(a, bw) { const n = (a && a.纳气) || {}; const vs = [n.天气 || 0, n.地气 || 0, n.人气 || 0]; return Math.min.apply(null, vs) >= 50 && (Math.max.apply(null, vs) - Math.min.apply(null, vs)) <= bw; }
-/** 品级评分 v2：0.30×人气/阈值 + 0.15×魂魄档/4 + 0.15×资质(seaRatio 归一) + 0.40×纳气均量/100；十绝体直判特等 */
-function ascendGradeOf(p, avg) {
-  const rq = renqiOf(p), th = (ASCEND_DOC.前置 || {}).人气阈值 || 110;
-  const st = E.soulTier(soulOf(p));
-  const zz = E.clamp((((Number(p.seaRatio) || 0.5) - 0.3) / 0.5), 0, 1);
-  const score = 0.30 * Math.min(1, rq / th) + 0.15 * Math.min(1, st / 4) + 0.15 * zz + 0.40 * Math.min(1, (Number(avg) || 0) / 100);
-  const J = ASCEND_DOC.品级判定 || {};
-  const T = { 特等: (J.特等 && J.特等.分 && J.特等.分[0]) || 0.75, 上: (J.上 && J.上.分 && J.上.分[0]) || 0.55, 中: (J.中 && J.中.分 && J.中.分[0]) || 0.36 };
-  let 品级 = score >= T.特等 ? '特等' : score >= T.上 ? '上' : score >= T.中 ? '中' : '小';
-  if (String(p.physique || '').indexOf('十绝') >= 0) 品级 = '特等';
-  return { 品级, 分: Math.round(score * 1000) / 1000 };
+/** 参数表公式求值：只允许 n / 数字 / + - * / ( ) . 空格；系数只来自参数表 */
+function qiFormula(expr, n) {
+  const raw = String(expr == null ? '' : expr);
+  // 参数表用中文乘号与 2n 简写；只做符号归一，系数仍全部来自参数表
+  const s = raw.replace(/×/g, '*').replace(/÷/g, '/').replace(/(\d)\s*n/g, '$1*n');
+  if (!/^[0-9n\s+\-*\/().]+$/.test(s)) {
+    console.warn('[蛊仙传][参数表公式异常] ' + raw + ' —— 回退 0');
+    return 0;
+  }
+  try { return Number(Function('n', '"use strict";return (' + s + ')')(qiNum(n))) || 0; }
+  catch (e) { return 0; }
+}
+function qiTableRow(n) {
+  const rows = qi('流派.按转数经验表') || [];
+  return rows.find(r => Number(r.转数) === Number(n)) || null;
+}
+function qiChannelGain(channel, n) {
+  const key = { 蛊释放: '蛊释放单次', 杀招: '杀招单次', 合炼: '合炼单次' }[channel];
+  const row = qiTableRow(n);
+  if (row && key && row[key] != null) return qiNum(row[key]);
+  return qiFormula(qi('流派.经验通道规则.' + channel + '.单次经验公式'), n);
+}
+function qiCapSingle(n) {
+  const row = qiTableRow(n);
+  if (row && row.单蛊单通道上限 != null) return qiNum(row.单蛊单通道上限);
+  return qiFormula(qi('流派.上限规则.单蛊单通道上限公式'), n);
+}
+function qiCapTotal(n) {
+  const row = qiTableRow(n);
+  if (row && row.单蛊三通道总上限 != null) return qiNum(row.单蛊三通道总上限);
+  return qiFormula(qi('流派.上限规则.单蛊三通道总和上限公式'), n);
+}
+/** 流派归属：E.GU_SKILLS 流派字段按 P.流派.流派归属.分隔符 拆首段 */
+function guSchoolOf(name) {
+  const sk = E.GU_SKILLS[name] || (E.GU_BATTLE && E.GU_BATTLE.gu && E.GU_BATTLE.gu[name]);
+  const f = sk && sk.流派; if (!f) return '';
+  const seps = qi('流派.流派归属.分隔符') || ['/'];
+  const cls = seps.map(s => String(s).replace(/[\\\]\^\-]/g, '\\$&')).join('');
+  return String(f).split(new RegExp('[' + cls + ']'))[0].trim();
+}
+function guZhuanOf(name) {
+  const sk = E.GU_SKILLS[name] || (E.GU_BATTLE && E.GU_BATTLE.gu && E.GU_BATTLE.gu[name]);
+  return Math.max(0, Math.floor(qiNum(sk && sk.转数)));
+}
+function schoolExpViewOf(p) {
+  const raw = (p && p.schoolExp) || {}, out = {};
+  for (const k of Object.keys(raw)) {
+    const s = raw[k] || {}, pool = s.蛊池 || {}, op = {};
+    for (const g of Object.keys(pool)) op[g] = Object.assign({}, pool[g]);
+    out[k] = { exp: qiNum(s.exp), 境界: s.境界 || qi('流派.初始境界'), 蛊池: op };
+  }
+  return out;
+}
+/** 主修流派：经验最高 → 境界序列先达者 → 流派名首字字典序最小 */
+function mainSchoolOf(p) {
+  const d = schoolExpViewOf(p), realms = qi('流派.境界序列') || [], keys = Object.keys(d);
+  if (!keys.length) return { 名: '', exp: 0, 境界: qi('流派.初始境界') };
+  keys.sort((a, b) => {
+    const A = d[a], B = d[b];
+    if (A.exp !== B.exp) return B.exp - A.exp;
+    const ra = realms.indexOf(A.境界), rb = realms.indexOf(B.境界);
+    if (ra !== rb) return (ra < 0 ? realms.length : ra) - (rb < 0 ? realms.length : rb);
+    return String(a).localeCompare(String(b), 'zh');
+  });
+  return { 名: keys[0], exp: d[keys[0]].exp, 境界: d[keys[0]].境界 };
+}
+/** F1~F4：入场锁定人气 = 魂魄 + 空窍蛊虫 + 主修流派境界；三项满值全从 P 读 */
+function renqiOf(p) {
+  const c = qi('人气.构成') || {}, sc = c.魂魄强度 || {}, gc = c.空窍蛊虫 || {}, rc = c.流派境界 || {};
+  const soulCap = Math.max(1, qiNum(sc.魂魄满值));
+  const soulPart = qiNum(sc.满值) * Math.min(qiNum(soulOf(p)), soulCap) / soulCap;
+  const denom = Math.max(1, qiNum(gc.容量基数只数) * qiNum(gc.满转数));
+  let sum = 0;
+  for (const n of (p.equipped || [])) sum += guZhuanOf(n);
+  const guPart = qiNum(gc.满值) * Math.min(sum, denom) / denom;
+  const ms = mainSchoolOf(p);
+  const realmPart = ms.名 && ms.境界 !== qi('流派.初始境界') ? qiNum(rc.大师及以上) : qiNum(rc.普通);
+  return qiRound1(soulPart + guPart + realmPart);
+}
+/** 人气档：严格按 P.人气档判定.档位表 的开 / 闭区间 */
+function renqiTierOf(rq) {
+  const v = qiNum(rq);
+  for (const r of (qi('人气档判定.档位表') || [])) {
+    let ok = true;
+    if (r.下限 != null) ok = ok && (r.下限开区间 ? v > qiNum(r.下限) : v >= qiNum(r.下限));
+    if (r.上限 != null) ok = ok && (r.上限开区间 ? v < qiNum(r.上限) : v <= qiNum(r.上限));
+    if (ok) return qiNum(r.档);
+  }
+  return 0;
+}
+/** 差距档：自上而下第一个满足 差距 ≤ 差距上限含（null 为兜底） */
+function gapTierOf(gap) {
+  const v = qiNum(gap);
+  for (const r of (qi('差距判定.档位表') || [])) {
+    if (r.差距上限含 == null || v <= qiNum(r.差距上限含)) return qiNum(r.档);
+  }
+  return 0;
+}
+/** F7~F10：统一品质判定（提前结算 / 自动结算共用同一函数） */
+function qualityOf(天气, 地气, 人气锁定) {
+  const w = qiNum(天气), d = qiNum(地气), r = qiNum(人气锁定);
+  const gap = qiRound1(Math.max(w, d, r) - Math.min(w, d, r));
+  const dt = gapTierOf(gap), rt = renqiTierOf(r), q = Math.min(rt, dt);
+  const name = (qi('品质判定.映射') || {})[String(q)] || '';
+  return { 差距: gap, 差距档: dt, 人气档: rt, 品质档: q, 品质: name };
+}
+/** 气团确定性序列：seed + idx → 类型 / 横坐标 / 出现时刻（客户端必须逐字同算法） */
+function qiHash(seed, idx, salt) {
+  let h = ((seed | 0) ^ Math.imul(idx | 0, 374761393) ^ Math.imul(salt | 0, 668265263)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function qiBlobOf(seed, idx) {
+  const w = qi('三气小游戏.气团.生成权重') || {}, wt = qiNum(w.天气), wd = qiNum(w.地气), total = wt + wd;
+  const t = total > 0 ? qiHash(seed, idx, 1) * total : 0;
+  return { idx: qiNum(idx), type: t < wt ? '天气' : '地气', x: qiHash(seed, idx, 2),
+    spawnMs: qiNum(idx) * qiNum(qi('三气小游戏.气团.生成间隔毫秒')) };
+}
+/** 三通道记账：调用形式 addSchoolExp.call(p, 蛊名, 通道, 转数) */
+function addSchoolExp(蛊名, 通道, 转数) {
+  const p = this;
+  if (!p || !蛊名) return 0;
+  const SH = qi('流派') || {}, channels = SH.经验通道 || [];
+  if (channels.indexOf(通道) < 0) return 0;
+  const school = guSchoolOf(蛊名);
+  if (!school) return 0;
+  const n = Math.floor(qiNum(转数));
+  if (n <= 0) return 0;
+  const ascended = !!(p.ascended || p.aperture);
+  const store = (p.schoolExp = p.schoolExp || {});
+  const cap = qiNum(SH.升仙前经验上限);
+  if (!ascended && cap > 0 && mainSchoolOf(p).exp >= cap) return 0;   // 封顶态：收益归零，不缓存不补发
+  const s = store[school] || (store[school] = { exp: 0, 境界: SH.初始境界 || '普通', 蛊池: {} });
+  s.蛊池 = s.蛊池 || {};
+  const pool = s.蛊池[蛊名] || (s.蛊池[蛊名] = { 蛊释放: 0, 杀招: 0, 合炼: 0 });
+  const per = qiNum(pool[通道]), cap1 = qiCapSingle(n), capAll = qiCapTotal(n);
+  let used = 0;
+  for (const c of channels) used += qiNum(pool[c]);
+  if (per >= cap1 || used >= capAll) return 0;
+  const gain = Math.min(qiChannelGain(通道, n), cap1 - per, capAll - used);
+  if (!(gain > 0)) return 0;
+  pool[通道] = per + gain;
+  s.exp = qiNum(s.exp) + gain;
+  schoolBreakthrough(p, s, ascended);
+  return gain;
+}
+/** 按 P.流派.升级需求 自动突破；未升仙只到 P.升仙前封顶境界 */
+function schoolBreakthrough(p, s, ascended) {
+  const SH = qi('流派') || {}, realms = SH.境界序列 || [], need = SH.升级需求 || {};
+  const top = ascended ? null : SH.升仙前封顶境界;
+  for (;;) {
+    const i = realms.indexOf(s.境界);
+    if (i < 0 || i + 1 >= realms.length) break;
+    if (!ascended && top && s.境界 === top) break;
+    const th = need[s.境界 + '→' + realms[i + 1]];
+    if (th == null || qiNum(s.exp) < qiNum(th)) break;
+    s.境界 = realms[i + 1];
+  }
+}
+/** 升仙后补齐突破（不追溯补发封顶期经验） */
+function schoolBackfill(p) { for (const s of Object.values(p.schoolExp || {})) schoolBreakthrough(p, s, true); }
+/** 统一结算判定：提前结算 / 到时自动结算共用 */
+function qiSettle(p, reason) {
+  const a = p.ascend, g = a && a.小游戏;
+  if (!g || g.结算) return null;
+  const rq = a.人气锁定 != null ? a.人气锁定 : g.人气锁定;
+  g.人气锁定 = qiNum(rq);   // 冗余快照，供客户端 HUD 渲染
+  const r = qualityOf(g.气值 && g.气值.天气, g.气值 && g.气值.地气, rq);
+  g.结算 = true;
+  g.结果 = Object.assign({ 结算方式: reason, 结算时刻: Date.now() }, r);
+  a.品级 = r.品质;
+  a.品质档 = r.品质档;
+  a.步 = 3;
+  log(p, '【三气结算·' + reason + '】天气 ' + qiRound1(g.气值 && g.气值.天气) +
+    ' / 地气 ' + qiRound1(g.气值 && g.气值.地气) + ' / 人气锁定 ' + qiRound1(rq) +
+    ' → 人气档 ' + r.人气档 + ' · 差距档 ' + r.差距档 + ' · ' + r.品质 + '（差距 ' + r.差距 + '）');
+  return g.结果;
+}
+/** 旧档兼容：步 2 但无小游戏态的旧纳气局，折算为空域局（不重置碎窍不可逆状态） */
+function qiEnsureGame(p) {
+  const a = p && p.ascend;
+  if (!a || qiNum(a.步) !== 2 || a.小游戏) return;
+  const rq = a.人气锁定 != null ? qiNum(a.人气锁定) : renqiOf(p);
+  a.人气锁定 = rq;
+  a.小游戏 = { seed: crypto.randomBytes(4).readUInt32LE(0), 起刻: Date.now(), 人气锁定: rq,
+    气值: { 天气: 0, 地气: 0 }, 衰减累计: 0, 已点序号: {}, 结算: false, 结果: null };
+  log(p, '【兼容迁移】旧纳气局折算为空域守衡局：人气锁定 ' + rq + '（碎窍进度不重置）');
+}
+/** 世界 1s tick：服务端时间推进衰减 / 到时自动结算；断线不暂停 */
+function qiTickOne(p, now) {
+  qiEnsureGame(p);
+  const a = p.ascend, g = a && a.小游戏;
+  if (!g || g.结算 || qiNum(a.步) !== 2) return false;
+  g.气值 = g.气值 || {};
+  const interval = Math.max(1, qiNum(qi('三气小游戏.衰减.结算间隔毫秒')));
+  const due = Math.floor(Math.max(0, qiNum(now) - qiNum(g.起刻)) / interval);
+  const steps = due - Math.floor(qiNum(g.衰减累计));
+  let changed = false;
+  if (steps > 0) {
+    const dec = steps * qiNum(qi('三气小游戏.衰减.每Tick扣减')), floor = qiNum(qi('三气小游戏.衰减.下限'));
+    g.气值.天气 = Math.max(floor, qiRound1(qiNum(g.气值.天气) - dec));
+    g.气值.地气 = Math.max(floor, qiRound1(qiNum(g.气值.地气) - dec));
+    g.衰减累计 = due;
+    changed = true;
+  }
+  if (qiNum(now) - qiNum(g.起刻) >= qiNum(qi('三气小游戏.时限秒')) * 1000) { qiSettle(p, '自动'); return true; }
+  return changed;
 }
 function ascendPrecheck(p) {
-  const A = ASCEND_DOC.前置 || { 转数: 5, 小境: 3, 魂魄: 999, 人气阈值: 110, 材料: {} };
-  const miss = [];
-  if ((p.zhuan || 1) !== (A.转数 || 5) || (p.xiao || 0) !== (A.小境 || 3)) miss.push('须五转·巅峰');
-  if (soulOf(p) < (A.魂魄 || 999)) miss.push('魂魄须 ≥ ' + (A.魂魄 || 999) + '（百人魂·常人极限）');
-  const rq = renqiOf(p);
-  if (rq < (A.人气阈值 || 110)) miss.push('人气须 ≥ ' + (A.人气阈值 || 110) + '（当前 ' + rq + '）');
-  for (const m of Object.keys(A.材料 || {})) if ((p.inventory[m] || 0) < A.材料[m]) miss.push('材料【' + m + '】×' + A.材料[m] + '（有 ' + (p.inventory[m] || 0) + '）');
+  const A = ASCEND_DOC.前置 || {}, miss = [];
+  if (A.转数 != null && qiNum(p.zhuan) < qiNum(A.转数)) miss.push('须达 ' + A.转数 + ' 转');
+  if (A.小境 != null && qiNum(p.xiao) < qiNum(A.小境)) miss.push('须小境达 ' + A.小境);
   if (!p.benming) miss.push('须有本命蛊（放蛊要用）');
-  return { ok: !miss.length, miss, 人气: rq, 人气阈值: A.人气阈值 || 110 };
+  const rq = renqiOf(p);
+  return { ok: !miss.length, miss, 人气: rq, 人气档: renqiTierOf(rq), 人气说明: '人气高低只决定福地品质，无升仙门槛' };
 }
 function ascendView(p) {
   if (!p.ascend) {
-    if ((p.zhuan || 1) >= 6) return { 步: 5, 已升仙: true, 完成: true, 纳气: null, 带宽: 0, 品级: p.aperture ? p.aperture.品级 : '', 师法: p.ascendChoice || '', 人气: renqiOf(p), 前置: null };
-    return { 步: 0, 已升仙: false, 纳气: null, 带宽: 0, 品级: '', 师法: '', 完成: false, 人气: renqiOf(p), 前置: ascendPrecheck(p) };
+    if (p.ascended || p.aperture) return { 步: 5, 已升仙: true, 完成: true, 品级: p.aperture ? p.aperture.品级 : '', 师法: p.ascendChoice || '', 人气: renqiOf(p), 前置: null };
+    return { 步: 0, 已升仙: false, 品级: '', 师法: '', 完成: false, 人气: renqiOf(p), 前置: ascendPrecheck(p) };
   }
+  qiEnsureGame(p);
   const a = p.ascend;
-  const _avg = ascendAvgOf(a), _sp = ascendSpreadOf(a), _bw = a.带宽 || ascendBandOf(renqiOf(p));
-  const _v = { 步: a.步, 纳气: a.纳气 || null, 带宽: _bw, 品级: a.品级 || '', 师法: a.师法 || '',
-    完成: (a.步 || 1) >= 5, 人气: renqiOf(p), 前置: (a.步 || 1) === 1 ? ascendPrecheck(p) : null };
-  if ((a.步 || 0) === 2 || (a.步 || 0) === 3) { _v.极差 = _sp; _v.均量 = Math.round(_avg * 10) / 10; _v.可放蛊 = (_bw ? ascendBalancedOf(a, _bw) : false); _v.预估 = ascendGradeOf(p, _avg).品级; }
+  const _v = { 步: a.步, 品级: a.品级 || '', 品质: a.品质 || '', 师法: a.师法 || '',
+    完成: qiNum(a.步) >= 5, 人气: a.人气锁定 != null ? qiNum(a.人气锁定) : renqiOf(p),
+    前置: qiNum(a.步) === 0 ? ascendPrecheck(p) : null };
+  if (a.小游戏) {
+    const g = a.小游戏;
+    _v.人气锁定 = qiNum(a.人气锁定 != null ? a.人气锁定 : g.人气锁定);
+    _v.小游戏 = { seed: qiNum(g.seed), 起刻: qiNum(g.起刻),
+      气值: { 天气: qiNum(g.气值 && g.气值.天气), 地气: qiNum(g.气值 && g.气值.地气) },
+      人气锁定: _v.人气锁定, 结算: !!g.结算, 结果: g.结果 || null };
+    _v.差距 = qiRound1(Math.max(_v.小游戏.气值.天气, _v.小游戏.气值.地气, _v.人气锁定) -
+      Math.min(_v.小游戏.气值.天气, _v.小游戏.气值.地气, _v.人气锁定));
+  }
   return _v;
 }
 /** 仙元石换算比（r10，口径订正）：每 1 颗本转仙元可凝结 N 颗仙元石；六转 1 青提仙元 = 1 仙元石（1:1），七转 1 红枣仙元 = 2 仙元石（即 1 石 = 0.5 颗七转仙元），八转 1 = 4 石（0.25 颗），九转 1 = 8 石（0.125 颗）；凝结/吸收同比例 */
 function xyStoneRatioOf(p) { const m = (ASCEND_DOC.仙元 || {}).仙元石比 || { 六转: 1, 七转: 2, 八转: 4, 九转: 8 }; const z = Math.max(6, Math.min(9, (p && p.zhuan) || 6)); return Number(m[['六转', '七转', '八转', '九转'][z - 6]]) || 1; }
-/** 仙窍品级容量（仙元池上限） */
-function xyCapOf(p) { const a = p.aperture; if (!a) return 0; const m = { 小: 100, 中: 200, 上: 320, 特等: 480 }; return (m[a.品级] || 100) + (p.xiao || 0) * 20 + Math.max(0, (p.zhuan || 6) - 6) * 40; }
+/** 仙窍仙元池上限：工程A 改读 配置_仙蛊炼制.json.仙元.仙元上限（覆盖旧值）；缺表安全降级回旧口径 */
+function xyCapOf(p) {
+  const a = p.aperture; if (!a) return 0;
+  const cap = guiNum('仙元.仙元上限.' + a.品级, 0);
+  if (cap > 0) return Math.floor(cap);
+  const m = { 小: 100, 中: 200, 上: 320, 特等: 480 };   // 旧口径兜底（缺表时安全降级，不硬编码新表数值顶替）
+  return (m[a.品级] || 100) + (p.xiao || 0) * 20 + Math.max(0, (p.zhuan || 6) - 6) * 40;
+}
 function apertureView(p) {
   const a = p.aperture; if (!a) return null;
   const g = (APERTURE_DOC.品级 || {})[a.品级] || {};
   const _day = Math.floor(WORLD.days || 0), _start = a.起 != null ? a.起 : _day, _el = Math.max(0, _day - _start);
   return { 品级: a.品级, 名: g.名 || a.品级, seed: a.seed || 0, 行: a.行 || g.行, 列: a.列 || g.列,
     亩: g.亩 || '', 光阴支流: g.光阴支流 || '', 时光流速: g.时光流速 || 0, 时光流速口径: g.时光流速口径 || '', 仙元名: g.仙元名 || '青提仙元', 原著年产: g.原著年产 || '',
-    灾劫: { 转: p.zhuan || 6, 已渡: a.劫 || { 地灾: 0, 天劫: 0 }, 距地灾天: Math.max(0, 3650 - (_el % 3650)), 距天劫天: Math.max(0, 36500 - (_el % 36500)), 规则: (ASCEND_DOC.灾劫 || {}) },
+    // 工程C：灾劫进度周期改为直接引用 升仙.json.灾劫 文案（guiTribCycle 解析），不再散落 3650/36500 硬编码
+    灾劫: (function () { const cyc = guiTribCycle(p);
+      return { 转: p.zhuan || 6, 周期: cyc, 已渡: a.劫 || { 地灾: 0, 天劫: 0 },
+        距地灾天: cyc.地灾天 > 0 ? Math.max(0, cyc.地灾天 - (_el % cyc.地灾天)) : 0,
+        距天劫天: cyc.天劫天 > 0 ? Math.max(0, cyc.天劫天 - (_el % cyc.天劫天)) : 0,
+        道痕: Number(a.道痕) || 0, 天地改良: Number(a.天地改良) || 0, 已到期: !!guiTribDue(p), 规则: (ASCEND_DOC.灾劫 || {}) }; })(),
+    建筑树: { 解锁顺序: guiGet('六转玩法第一批.仙窍建筑树.解锁顺序', []) || [], 已建: (a.建筑 || []).map(b => b.键),
+      增量成本: guiGet('六转玩法第一批.仙窍建筑树.增量成本', {}) || {} },
     月产仙元: a.月产仙元 || g.月产仙元 || [1, 2], 结算周期天: 30, 下次结算天: Math.max(0, 30 * (Math.floor(_day / 30) + 1) - _day),
+    // 工程A：仙元改年结（年产/上限/溢出凝结读 配置_仙蛊炼制.json.仙元），管家月费仍走 p.stones
+    仙元结算: { 周期: guiGet('仙元.结算周期.单位', '游戏年'),
+      年产: guiNum('仙元.年产量.' + (a.品级 || '小'), 0), 上限: guiNum('仙元.仙元上限.' + (a.品级 || '小'), 0),
+      溢出凝结比: guiOverflowRatio(), 已结年: a.上次年结 == null ? null : a.上次年结 },
+    仙蛊饱食度: Object.assign({}, (a.仙蛊饱食度 || {})), 仙蛊实例: Object.assign({}, p.仙蛊实例 || {}),
     仙元: p.xianyuan || 0, 仙元上限: p.xianyuanMax || 0,
     仙元石: p.xianyuanStone || 0, 仙元石比: xyStoneRatioOf(p), 仙元石比单位: '每 1 颗本转仙元可凝结的仙元石颗数', 仙元石比表: (ASCEND_DOC.仙元 || {}).仙元石比 || { 六转: 1, 七转: 2, 八转: 4, 九转: 8 },
     位置: a.位置 || { 行: Math.floor((g.行 || 24) / 2), 列: Math.floor((g.列 || 32) / 2) },
     建筑: a.建筑 || [], 已挖: a.已挖 || [], 账本: { 仙元: (a.账本 && a.账本.仙元) || 0, 上月: (a.账本 && (a.账本.上月 != null ? a.账本.上月 : a.账本.昨日)) || 0, 累计: (a.账本 && a.账本.累计) || 0 },
-    灵田: a.灵田 || [], 兽栏: a.兽栏 || [], 在窍内: !!p.inAperture };
+    灵田: a.灵田 || [], 兽栏: a.兽栏 || [], 在窍内: !!p.inAperture,
+    // Task #3：管家账本 / 炼道大阵站位加成——数值与提示全部由服务端读表下发，客户端不内置
+    管家: (function () { const s = a.管家; if (!s) return null;
+      return { 启用: !!s.启用, 雇佣月: s.雇佣月 == null ? null : s.雇佣月,
+        策略: { 种植清单: (s.策略 && s.策略.种植清单 || []).slice(),
+          优先级: (s.策略 && s.策略.优先级 || []).slice(),
+          库存上限: (s.策略 && s.策略.库存上限) || 0,
+          成熟自动收: !!(s.策略 && s.策略.成熟自动收) },
+        欠费月: s.欠费月 || 0, 本月播种: s.本月播种 || 0, 本月产出: s.本月产出 || 0,
+        结算月: s.结算月 == null ? null : s.结算月 }; })(),
+    炼道大阵: arrayStandInfo(p) };
 }
 /** 客户端/服务端同一套：由 seed 推矿脉位置（纯函数，不依赖地图噪声） */
 function apexHash(seed, i, j) { let h = ((seed | 0) ^ Math.imul(i | 0, 374761393) ^ Math.imul(j | 0, 668265263)) >>> 0; h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
@@ -1050,8 +2585,8 @@ function apertureInit(p, 品级) {
   p.xianyuanMax = xyCapOf(p);
   return p.aperture;
 }
-/** 仙窍月结（r10，worldTick 调）：每 30 游戏天结算一次，按品级区间 + seed 当月复算，不信客户端上报
- *  月产 1~5 颗（仙元极稀有）：小 1–2 / 中 2–3 / 上 3–4 / 特等 4–5；不再是日结 */
+/** 仙窍月结（r10，worldTick 调）：每 30 游戏天结算一次；管家月费/特产等仍按月，仙元改年结（读 仙元.结算周期）
+ *  工程A：仙元年产/上限按品级读 配置_仙蛊炼制.json.仙元，超上限凝结仙元石；管家月费仍走 p.stones 不受影响 */
 function apertureDaily(p) {
   const a = p.aperture; if (!a) return;
   const day = Math.floor(WORLD.days || 0);
@@ -1060,20 +2595,25 @@ function apertureDaily(p) {
   if (a.上次结算月 == null) a.上次结算月 = month;
   if (a.上次结算月 >= month) return;
   const from = Math.max(a.上次结算月, month - 120);   // 离线跨多月逐月补结，最多 120 月
-  const g = (APERTURE_DOC.品级 || {})[a.品级] || {}; const rg = g.月产仙元 || a.月产仙元 || [1, 2];
-  let total = 0, last = 0;
   a.账本 = a.账本 || { 仙元: 0, 上月: 0, 累计: 0 };
   for (let m = from + 1; m <= month; m++) {
-    const h = apexHash(a.seed, m, 3);
-    let gain = Math.round(rg[0] + (rg[1] - rg[0]) * h);
-    gain = Math.max(1, Math.min(5, gain));
-    total += gain; last = gain;
+    const _fuGot = xcRollFudi(p, m);   // Task #7：福地特产月结（表驱动，品级门槛 + 月上限，seed+月复算）
+    stewardMonthly(p, m); // Task #3：管家月结（按 m 幂等；欠费停工不停已种）
+    sixRollJiuzhuan(p, m, _fuGot);    // Task #4：特等福地九转补充（与月结按材料名去重）
+    bhtPityTick(p, m);                // Task #4：宝黄天九转 pity 按 m 复算（离线补结幂等）
+    guiSatMonthly(p, m * 30);         // 工程A：每只仙蛊饱食度月结衰减 + 宽限期饿死判定（按虚拟日幂等）
   }
-  a.账本.上月 = last; a.账本.仙元 = (a.账本.仙元 || 0) + total; a.账本.累计 = (a.账本.累计 || 0) + total;
+  // 工程A：仙元改年结——每 12 次月结触发一次（游戏年定义读 仙元.结算周期），离线跨年逐次补结且幂等
+  const _periodText = String(guiGet('仙元.结算周期.结算挂点', '')) + ' ' + String(guiGet('仙元.结算周期.游戏年定义', ''));
+  const _pm = _periodText.match(/(\d+)\s*次月结/);
+  const perYear = Math.max(1, Number(_pm && _pm[1]) || 12);   // 从表文案取「N 次月结」，缺字段回退 12 月=1 游戏年
+  const lastYear = a.上次年结 == null ? Math.floor(from / perYear) : Number(a.上次年结);
+  for (let y = lastYear + 1; y <= Math.floor(month / perYear); y++) guiYearSettle(p, y);
+  if (a.上次年结 == null) a.上次年结 = Math.floor(from / perYear);  // 老档不追溯补发，只立基线
   p.xianyuanMax = xyCapOf(p);
-  p.xianyuan = Math.min(p.xianyuanMax, (p.xianyuan || 0) + total);
+  if (p.xianyuan > p.xianyuanMax) p.xianyuan = p.xianyuanMax;       // 兜底：年结内已处理溢出凝结
   a.上次结算月 = month;
-  log(p, '仙窍月结（第 ' + (month + 1) + ' 月）：+ ' + total + ' 仙元（' + (g.名 || a.品级) + ' 月产 ' + rg[0] + '~' + rg[1] + '，账本累计 ' + a.账本.累计 + '）');
+  log(p, '仙窍月结（第 ' + (month + 1) + ' 月）：结算至本月，账本累计仙元 ' + (a.账本.累计 || 0));
 }
 function apertureEnter(p) {
   if (!p.aperture) return '你还没有仙窍（须先升仙）';
@@ -1215,12 +2755,12 @@ function turnFitName(p, name) {
   const cand = (GU_SERIES_TURNS[ser] || []).filter(x => x.转数 <= pz).sort((a, b) => b.转数 - a.转数)[0];
   return cand ? cand.名称 : name;
 }
-function grantGu(p, name, source) {
+function grantGu(p, name, source, opts) {
   if (!name) return;
   if (!p.codexSeen.includes(name)) p.codexSeen.push(name);
-  const gr = E.guRankOf(name) || (GU_BY_NAME[name] || {}).转数 || 1;
-  // 六转及以上为仙蛊（仙蛊唯一）：玩法未定，当前版本不开放任何获取途径（2026-12-16）
-  if (Number(gr) >= 6) { log(p, '【' + name + '】乃六转仙蛊——仙蛊唯一，当前版本不开放获得'); return; }
+  const gr = guRankOfX(name);
+  // 工程A：≥6 转仙蛊不再一刀切拦截——走产物判定规则 + 名额账本，按真/伪/消耗型表驱动发放
+  if (Number(gr) >= 6) return grantXianGu(p, name, source, gr, opts);
   if (gr > p.zhuan) {
     p.guEggs = p.guEggs || []; p.guEggs.push(name);
     log(p, '获得【' + name + '】· ' + gr + ' 转高于当前境界，暂存未炼化蛊卵');
@@ -1263,22 +2803,26 @@ function settleRefineJobs(p) {
       }
       /* v0.4.14：一心多用蛊 / 灵光一现蛊 → 合炼变异率；变异产物额外属性加成 */
       const _mr = Math.max(0, Number(j.变异率) || 0);
+      const _xOpts = guIsXian(j.输出) ? { 类型: j.仙蛊产物类型 || undefined, 主材类型: j.仙蛊主材类型 || undefined } : undefined;
       if (_mr > 0 && rng() < _mr) {
-        grantGu(p, j.输出, '变异');
+        grantGu(p, j.输出, '变异', _xOpts);
         p.mutantGu = p.mutantGu || {};
         const _q = Math.max(1, 1 + Math.round((Number(j.变异品质) || 0) * 10));
         p.mutantGu[j.输出] = Math.max(Number(p.mutantGu[j.输出]) || 0, _q);
         log(p, '合炼变异！【' + j.名称 + '】→ 获得变异【' + j.输出 + '】（额外 +' + _q + ' 档，战斗蛊伤每档 +3%）');
         continue;
       }
-      grantGu(p, j.输出, '自炼');
+      grantGu(p, j.输出, '自炼', _xOpts);
       log(p, '合炼成功【' + j.名称 + '】→ 获得【' + j.输出 + '】');
+      // v0.6.3：合炼成功才记「合炼」经验（失败路径在下方，不记账）
+      addSchoolExp.call(p, j.输出, '合炼', guZhuanOf(j.输出));
       continue;
     }
     /* v0.5.59：本命蛊合炼失败绝不损失 —— 整只完好归还（不损伤、不死亡）并恢复本命蛊身份；
        其余参与蛊沿用 2u 的 30% 死亡 / 60% 损伤 / 10% 完好；材料一律不返还。
        新系统·魂魄是成长属性：合炼失败不扣魂魄（2026-12-16 口径） */
-    const outcome = E.refineFailure(rng);
+    const _zhenRefund = Math.max(0, Number(j.阵纹返还提升) || 0);   // 工程B/SINK2：失败返还提升（加算百分点）
+    const outcome = _zhenRefund > 0 ? guiRefineFailureWithRefund(rng, _zhenRefund) : E.refineFailure(rng);
     const inputs = (j.投入蛊 || []).slice();
     const bm = (j.本命投入 && j.本命名称) ? j.本命名称 : null;
     const giveBack = n => {
@@ -1483,6 +3027,8 @@ function castKillmove(ctx, km, p) {
   }
   logs.push(cdNames.length ? ('组成蛊进入自身冷却（不受杀招冷却影响）：' + cdNames.join('、'))
     : '组成蛊均无冷却，不进入冷却');
+  // v0.6.3：杀招成功结算 → 核心位蛊记「杀招」经验；同一核心蛊跨杀招共池
+  if (_coreN) addSchoolExp.call(p, _coreN, '杀招', guZhuanOf(_coreN));
   return { logs, win: E.battleOver(ctx.units).win };
 }
 
@@ -1515,6 +3061,11 @@ function craftPool(p) {
   for (const n of Object.keys(CRAFT_EXTRA))
     if (!out[n]) out[n] = { 名称: n, E: {}, F: 0, M: 0, T: 0, R: 0, S: 0,
       __kind: '材料', 可作材料: true, 仅名称: true, 主元素: '—' };
+  /* Task #3：读侧归一后，正名也要能在投料池里查到（旧名保留供老存档 / 老 UI） */
+  for (const [oldName, newName] of Object.entries(MAT_ALIAS_PAIRS)) {
+    const src = out[oldName] || out[newName];
+    if (src && !out[newName]) out[newName] = Object.assign({}, src, { 名称: newName });
+  }
   // v0.5.59：本命蛊可以作合炼主/副材料（不再标 可作材料:false）；投入本命蛊成功率 +10%，失败完好归还
   return out;
 }
@@ -1527,7 +3078,7 @@ function craftCheckItems(p, items) {
   const pool = craftPool(p), used = [], seen = {}; let total = 0;
   const need = {};   // v0.5.59：同名条目合计校验（普通副本 + 本命蛊 各算各的份数）
   for (const it of (Array.isArray(items) ? items : [])) {
-    const n = String((it && (it.名称 || it.name)) || '').slice(0, 40);
+    const n = canonMatName(String((it && (it.名称 || it.name)) || '')).slice(0, 40);
     const isBm = !!(it && it.本命);
     let q = Math.max(1, Math.min(8, parseInt((it && (it.数量 || it.qty)) || 1, 10) || 1));
     if (isBm) q = 1;   // 本命蛊全场只有一只，固定 1 份
@@ -1548,7 +3099,7 @@ function craftCheckItems(p, items) {
   if (total < CRAFT_MIN_QTY)
     return { ok: false, reason: '玉盘至少要投 ' + CRAFT_MIN_QTY + ' 份材料（当前 ' + total + ' 份）' };
   for (const n of Object.keys(need)) {
-    const own = Number((p.inventory || {})[n] || 0) +
+    const own = matOwnCount(p, n) +
       (p.bag || []).filter(x => x === n).length +
       (p.equipped || []).filter(x => x === n).length +
       Number((p.guStock || {})[n] || 0);
@@ -1577,7 +3128,7 @@ function craftDeduct(p, used) {
       }
     } else {
       p.inventory = p.inventory || {};
-      p.inventory[it.名称] = Math.max(0, Number(p.inventory[it.名称] || 0) - it.数量);
+      matDeduct(p, it.名称, it.数量);
     }
   }
 }
@@ -2528,7 +4079,9 @@ function snapshot(p) {
       currentFaction: currentFaction(p), regionId: E.regionAt(p.mapR, p.mapC),
       currentMerit: p.merit[factionKey(p)] || 0,
       villageMerit: p.merit[p.village] || 0,
-      onlineCount: online.size
+      onlineCount: online.size,
+      // Task #4：宝黄天全服玩家挂单榜 + 距下次刷新天数（系统挂牌按玩家 seed 在 player.bht 下发）
+      bhtListings: bhtListingView(), bhtRefreshDays: bhtRefreshDays()
     },
     viewport: E.viewportOf(p.mapR, p.mapC),
     tile: { r: p.mapR, c: p.mapC, name: tileName(tileOf(p)), players: tilePlayers(p),
@@ -2554,6 +4107,10 @@ function snapshot(p) {
       zhenyuan: p.zhenyuan, zhenyuanMax: p.zhenyuanMax, qiaoCap: p.qiaoCap,
       speed: p.speed, power: p.power,
       soul: soulView(p), ascend: ascendView(p), aperture: apertureView(p),
+      // Task #4：宝黄天面板数据（全表数值仍随 cfg.six 下发，客户端不内置）
+      bht: bhtView(p),
+      // v0.6.3：流派境界视图（新对象副本，避免 diffSnapshots 引用复用漏帧）
+      schoolExp: schoolExpViewOf(p), 学派: mainSchoolOf(p),
       xianyuan: p.xianyuan || 0, xianyuanMax: p.xianyuanMax || 0, xianyuanStone: p.xianyuanStone || 0,
       stones: p.stones, merit: p.merit[p.village], inventory: p.inventory,
       // v0.2.2 修差量丢帧：bag / equipped / codexSeen / refinedGu / guEggs 都是原地 push|splice 的数组，
@@ -2643,6 +4200,13 @@ function snapshot(p) {
       peddlerSites: SHOP35.PEDDLER_SITES,
       // v0.5.2：灵田可种清单（内容表在 engine，随快照下发，客户端不另造口径）
       estatePlantable: E.estatePlantableList(),
+      // Task #3/#4：六转数值表整表下发（客户端一律读服务端，不内置；Task #4 宝黄天可复用 six.宝黄天）
+      six: SIX_DOC,
+      // 仙窍建筑目录（含炼道大阵，占地/耗仙元由配置表覆盖），客户端 BUILD 列表据此渲染
+      apertureBuilds: apertureBuildDefs().map(b => ({ 键: b.键, 名: b.名 || b.键,
+        占地: b.占地 || [1, 1], 耗仙元: b.耗仙元 || 0, 说明: b.说明 || '', 增量成本: b.增量成本 || null })),
+      // 工程C：六转第一批玩法配置（灾劫/建筑树/工坊/经营深化）整表下发，客户端只读表不内置数值
+      guiSixC: guiGet('六转玩法第一批', {}) || {},
       mobTableStat: MOB_TABLE.meta.统计, guBoostCount: GU_BOOST.meta.解析条目,
       guSkills: [...new Set(Object.keys(E.GU_SKILLS).concat(Object.keys(p.customGu || {})))],
       kaiDotSize: CFG.KAI_DOT_SIZE, kaiVisionRange: CFG.KAI_VISION_RANGE,
@@ -2745,6 +4309,14 @@ for (const _t of ['gu_shop_buy', 'peddler_buy', 'gamble_open']) INTENTS.add(_t);
 for (const _t of ['npc_talk', 'building', 'bld_buy']) INTENTS.add(_t);
 // v0.5.43：货单按需拉取（材料铺常驻 370 条，不能每帧跟着快照下发）
 INTENTS.add('bld_stock');
+// Task #4：宝黄天七类意图（天庭已移除，tianting_exchange 不再登记白名单）
+for (const _t of ['baohuang_open', 'baohuang_buy', 'bht_list', 'bht_cancel',
+  'bht_buy', 'bht_query', 'bht_my']) INTENTS.add(_t);
+// Task #3：管家（按月自动种植 / 收集）——不建 NPC 实体，只有三个配置意图
+for (const _t of ['steward_hire', 'steward_set', 'steward_fire']) INTENTS.add(_t);
+// 工程A：仙蛊核心系统——gu_trade 仅登记一对一交易入口意图（成交逻辑属工程B，本轮不抢做）；
+// tribulation_challenge / workshop_action 为六转玩法占位登记；gu_event/gu_manage 为本轮事件配方与饱食度管理入口。
+for (const _t of ['gu_trade', 'tribulation_challenge', 'workshop_action', 'gu_event', 'gu_manage']) INTENTS.add(_t);
 
 // ===== 阶段3c：启动即自检，缺任何一个关键意图都在日志里点名 =====
 const MISSING_INTENTS = (BUILD_DOC.required_intents || []).filter(t => !INTENTS.has(t));
@@ -3003,6 +4575,8 @@ function handle(client, msg) {
     const _n = NET.pre(client, msg);
     if (_n && _n.reject) return;
   }
+  // Task #4：天庭已移除但不登记白名单（A-15）；旧客户端仍能收到明确关闭提示
+  if (type === 'tianting_exchange') return client.send({ type: 'error', msg: '天庭流通已关闭，9 转仙材请走宝黄天 / 仙窍' });
   if (!INTENTS.has(type)) return client.send({ type: 'error', msg: '未知意图：' + type });
   if (type === 'ping') { client.send({ type: 'pong', t: Date.now() }); return; }
   // 阶段3a：炼化期间什么都不能做（世界时钟 tick 仍推进，到期自动完成）
@@ -3024,7 +4598,7 @@ function handle(client, msg) {
   // ===== 步骤 6：差量基线丢失时客户端主动请求整份快照 =====
   if (type === 'net_full_sync') {
     NET.resetPatch(client);
-    push(p);
+    push(playerOf(client.accountId));
     return;
   }
 
@@ -3088,6 +4662,7 @@ function handle(client, msg) {
     // 阶段3c：登录成功立刻上报版本，前端据此判定「两端是否同一份包」
     client.send({ type: 'build', build_id: BUILD_ID, base: BUILD_BASE,
       patch: BUILD_PATCH, app: BUILD_DOC.app,
+      qi_param_version: (QI_DOC && QI_DOC.版本) || '',
       intents_ok: MISSING_INTENTS.length === 0, missing: MISSING_INTENTS,
       intents: INTENTS.size });
     if (!p) {
@@ -4261,6 +5836,8 @@ function handle(client, msg) {
       try {
         res = E.resolvePlayerAction(_ctx, uniq, !!msg.attack, !!msg.rest);
       } finally { _careRestore(); }
+      // v0.6.3：蛊释放经验（一次行动只释放 1 只蛊，按该蛊所属流派与转数记账）
+      for (const _n of uniq) addSchoolExp.call(p, _n, '蛊释放', guZhuanOf(_n));
       // 奴役成功 → 落进存档，并把目标切到下一只
       if (_ctx.tameOut && _ctx.tameOut.length) {
         syncTame(p, _ctx.tameOut);
@@ -4385,60 +5962,82 @@ function handle(client, msg) {
     case 'ascend_step': {
       const op = String(msg.op || '');
       if (op === '碎窍') {
-        if (!need(client, !p.ascend && (p.zhuan || 1) < 6, '你已升仙或正在升仙途中')) break;
+        if (!need(client, !p.ascend && !p.ascended && !p.aperture, '你已升仙或正在升仙途中')) break;
         const pre = ascendPrecheck(p);
         if (!need(client, pre.ok, '升仙前置未满：' + pre.miss.join('；'))) break;
-        const A = ASCEND_DOC.前置; p.inventory = p.inventory || {};
-        for (const m of Object.keys(A.材料 || {})) p.inventory[m] = Math.max(0, (p.inventory[m] || 0) - A.材料[m]);
-        // 碎窍不可逆：真元清零、空窍槽位清空（蛊退回背包），再入无退路
+        // v0.6.3：取消材料扣除、取消旧纳气初始化；入场一次性计算并锁定人气，seed 由服务端生成
+        const rq = renqiOf(p);
+        const seed = crypto.randomBytes(4).readUInt32LE(0);
         p.equipped = [];
         p.zhenyuan = 0; p.zhenyuanMax = 0; p.qiaoCap = 0;
-        p.ascend = { 步: 2, 开始: Math.floor(WORLD.days || 0), 纳气: { 天气: 0, 地气: 0, 人气: 0 }, 带宽: 5 + Math.floor(pre.人气 / 40), 品级: '', 师法: '' };
-        log(p, '【碎窍】空窍已碎——真元清零、蛊退回背包，从此再无退路（人气 ' + pre.人气 + '，纳气宽容带 ±' + p.ascend.带宽 + '）');
-        client.send({ type: 'toast', ms: 5200, msg: '碎窍已成，无退路。下一步：纳天地人三气（各落在 ' + (45 - p.ascend.带宽) + '~' + (55 + p.ascend.带宽) + '）' });
+        p.ascend = { 步: 2, 开始: Math.floor(WORLD.days || 0), 人气锁定: rq,
+          小游戏: { seed: seed, 起刻: Date.now(), 人气锁定: rq, 气值: { 天气: 0, 地气: 0 },
+            衰减累计: 0, 已点序号: {}, 结算: false, 结果: null }, 品级: '', 品质: '', 师法: '' };
+        log(p, '【碎窍】空窍已碎——真元清零、蛊退回背包，从此再无退路（人气锁定 ' + rq + ' · ' + pre.人气说明 + '）');
+        client.send({ type: 'toast', ms: 5200, msg: '碎窍已成，无退路。进入空域守衡：点击天地气团追平人气，并持续守住平衡' });
         savePlayer(p); push(p); break;
       }
       if (op === '纳气') {
-        if (!need(client, p.ascend && p.ascend.步 === 2, '当前不在纳气一步')) break;
-        const gas = String(msg.gas || '');
-        if (!need(client, ['天气', '地气', '人气'].includes(gas), '三气只有：天气 / 地气 / 人气')) break;
-        const a = p.ascend; const add = 1 + randInt(3);
-        a.纳气[gas] = Math.min(100, a.纳气[gas] + add);
-        const bw = a.带宽 || ascendBandOf(renqiOf(p));
-        const g3 = ['天气', '地气', '人气'].map(k => k + ' ' + a.纳气[k]).join(' / ');
-        log(p, '纳气·' + gas + ' +' + add + ' → ' + g3);
-        // r9 照原著：失衡三类——人气稍重→自爆；天气稍多→消融成空；地气稍浓→化石窒息
-        const vs = ['天气', '地气', '人气'].map(k => a.纳气[k]);
-        const mx = Math.max.apply(null, vs), mn = Math.min.apply(null, vs);
-        if (mx >= 100 || (mx - mn) > 42) {
-          const dom = ['人气', '天气', '地气'].find(k => a.纳气[k] === mx) || '人气';
-          const kind = dom === '人气' ? '人气过重 → 自爆' : dom === '天气' ? '天气过多 → 消融成空' : '地气过浓 → 化石窒息';
-          p.hp = 0; p.koPending = true; p.koUntilDays = (WORLD.days || 0) + (CFG.KO_DAYS || 1); p.fight = null; p.waitingAction = false;
-          let died = false;
-          if (rng() < 0.35) { died = true; p.deadPardon = true; p.stones = Math.max(0, Math.round((p.stones || 0) * 0.9)); }
-          a.纳气 = { 天气: 0, 地气: 0, 人气: 0 };
-          log(p, '💥 三气失衡·' + kind + '！（重伤' + (died ? '，地府走了一遭，掉 10% 元石后醒来' : '') + '），三气清零，纳气重来');
-        } else if (ascendBalancedOf(a, bw)) {
-          a.步 = 3;
-          log(p, '✅ 三气平衡（三气均 ≥ 50 且极差 ≤ 带宽 ' + bw + '）！可以【放蛊】凝仙窍了（当前预估：' + ascendGradeOf(p, ascendAvgOf(a)).品级 + '福地）');
-        }
+        if (!need(client, false, '旧纳气玩法已停用：请热更客户端，按空域守衡规则点击天地气团')) break;
+      }
+      if (op === '点气团') {
+        if (!need(client, p.ascend && qiNum(p.ascend.步) === 2, '当前不在三气空域')) break;
+        const g = p.ascend.小游戏;
+        if (!need(client, !!g && !g.结算, '三气空域已结算')) break;
+        const idx = Math.floor(qiNum(msg.idx));
+        if (!need(client, idx > 0, '无效气团序号')) break;
+        const bl = qiBlobOf(g.seed, idx);
+        const now = Date.now(), el = now - qiNum(g.起刻);
+        const interval = Math.max(1, qiNum(qi('三气小游戏.气团.生成间隔毫秒')));
+        const fall = qiNum(qi('三气小游戏.气团.下落时长毫秒'));
+        const cap = qiNum(qi('三气小游戏.气团.同屏上限'));
+        const maxIdx = Math.floor(el / interval);
+        const aliveMax = Math.min(cap, Math.ceil(fall / interval));
+        g.已点序号 = g.已点序号 || {};
+        if (!need(client, idx > 0 && idx <= maxIdx, '该气团尚未生成')) break;
+        if (!need(client, el - bl.spawnMs <= fall && idx > maxIdx - aliveMax, '该气团已触底消失')) break;
+        if (!need(client, !g.已点序号[idx], '该气团已被点过')) break;
+        // 客户端上报的气值一律不信；类型 / 增量 / 上限全部由服务端按 seed 与 P 裁决
+        g.已点序号[idx] = 1;
+        g.气值 = g.气值 || { 天气: 0, 地气: 0 };
+        g.气值[bl.type] = Math.min(qiNum(qi('三气小游戏.气团.气值上限')),
+          qiRound1(qiNum(g.气值[bl.type]) + qiNum(qi('三气小游戏.气团.点击增量'))));
+        savePlayer(p); push(p); break;
+      }
+      if (op === '结算') {
+        if (!need(client, p.ascend && qiNum(p.ascend.步) === 2, '当前不在三气空域')) break;
+        if (!need(client, !!qi('三气小游戏.结算.允许提前结算'), '当前不允许提前结算')) break;
+        qiSettle(p, '提前');
         savePlayer(p); push(p); break;
       }
       if (op === '放蛊') {
-        if (!need(client, p.ascend && p.ascend.步 === 3, '当前不在放蛊一步')) break;
+        if (!need(client, p.ascend && qiNum(p.ascend.步) === 3, '当前不在放蛊一步')) break;
         const a = p.ascend;
         if (!need(client, !!p.benming, '放蛊须有本命蛊')) break;
-        /* 放蛊 = 本命蛊投入混元三色气团凝仙窍（只投本命蛊，不再往窍里另放蛊；旧客户端若仍发来 msg.cores 一律忽略，不扣背包） */
-        // 品级判定 v2：0.30×人气/阈值 + 0.15×魂魄档/4 + 0.15×资质 + 0.40×纳气均量/100；十绝体直判特等
-        const rq = renqiOf(p), st = E.soulTier(soulOf(p));
-        const avg = ascendAvgOf(a);
-        const gr = ascendGradeOf(p, avg); const 品级 = gr.品级; const score = gr.分;
+        const g = a.小游戏;
+        if (!need(client, !!g && !!g.结算, '须先完成三气结算')) break;
+        // v0.6.3：品质档 = min(人气档, 差距档)，复用统一判定结果；不再用旧 ascendGradeOf 加权分
+        const r = (g.结果 && g.结果.品质) ? g.结果
+          : qualityOf(g.气值 && g.气值.天气, g.气值 && g.气值.地气,
+            a.人气锁定 != null ? a.人气锁定 : g.人气锁定);
+        const 品质 = r.品质;
+        // 旧仙窍口径 小/中/上/特等；失败最低档仍完成升仙并创建最低档仙窍，不回退
+        const QMAP = qi('品质判定.映射') || {};
+        const lowestKey = Object.keys(QMAP).sort((x, y) => qiNum(x) - qiNum(y))[0];
+        const toAperture = { '特等福地': '特等', '上等福地': '上', '中等福地': '中', '小福地': '小' };
+        const 品级 = toAperture[品质] || toAperture[QMAP[lowestKey]] ||
+          (Object.keys(APERTURE_DOC.品级 || {})[0] || '');
+        if (!need(client, !!品级, '仙窍品级映射缺失，请检查参数表与仙窍.json')) break;
         p.zhuan = 6; p.xiao = 0; p.exp = 0; p.expNeed = E.nextExpNeed(6, 0);
+        p.ascended = true;
+        schoolBackfill(p);   // 升仙后按同一阈值补齐境界突破（不补发封顶期经验）
         apertureInit(p, 品级);
-        a.步 = 4; a.品级 = 品级;
+        a.步 = 4; a.品级 = 品级; a.品质 = 品质;
         recalcStats(p);
         const _g = ((APERTURE_DOC.品级 || {})[品级] || {});
-        log(p, '🌌【放蛊】本命蛊【' + p.benming + '】投入混元三色气团 → 凡窍已碎、仙窍生成！' + '判定：' + (_g.名 || 品级) + '（评分 ' + score + '，人气 ' + rq + ' / 魂魄档 ' + st + ' / 纳气均量 ' + Math.round(avg) + '）');
+        log(p, '🌌【放蛊】本命蛊【' + p.benming + '】投入混元三色气团 → 凡窍已碎、仙窍生成！' +
+          '判定：' + (_g.名 || 品级) + '（人气档 ' + r.人气档 + ' / 差距档 ' + r.差距档 + ' / 取低 ' +
+          r.品质档 + '，人气锁定 ' + qiRound1(a.人气锁定 != null ? a.人气锁定 : g.人气锁定) + '，差距 ' + r.差距 + '）');
         log(p, '仙窍扩张到' + (_g.亩 || '') + '，引动' + (_g.光阴支流 || '光阴支流') + '，时光流速 1:' + (_g.时光流速 || '—') + '；产' + (_g.仙元名 || '青提仙元') + '（原著年产 ' + (_g.原著年产 || '—') + '，本作月结 ' + p.aperture.月产仙元.join('~') + ' 颗/月）。你已踏入 六转·初阶：真元化作青提仙元（上限 ' + p.xianyuanMax + '），六转以下蛊免真元，六转蛊每次耗 1 仙元');
         client.send({ type: 'toast', ms: 6000, msg: '升仙成功！六转·初阶 · ' + (((APERTURE_DOC.品级 || {})[品级] || {}).名 || 品级) });
         savePlayer(p); push(p); break;
@@ -4469,6 +6068,63 @@ function handle(client, msg) {
     case 'aperture_leave': {
       p.inAperture = false; savePlayer(p); push(p); break;
     }
+    /* ===== Task #3：管家（不建 NPC，纯功能 + 月结 tick） ===== */
+    case 'steward_hire': {
+      const cfg = SIX().管家 || {}, field = stewardFeeField();
+      if (!need(client, sixOk('管家') && !!field, '管家配置缺失，功能暂不可用')) break;
+      if (!need(client, xianGateOk(p) && !!p.aperture, '管家须六转升仙并有仙窍')) break;
+      const gate = cfg.启用门槛 || {};
+      if (gate.须有灵田建筑 !== false &&
+          !need(client, (p.aperture.建筑 || []).some(b => b.键 === '灵田'), '须先立一块【灵田】才能雇佣管家')) break;
+      const st = stewardStateOf(p);
+      if (!need(client, !st.启用, '管家已在岗，无须重复雇佣')) break;
+      const grade = xcGradeName(p), fee = Number((cfg.雇佣月费 || {}).按品级?.[grade]);
+      if (!need(client, isFinite(fee) && fee >= 0, '当前福地品级的管家月费未在表中配置')) break;
+      if (!need(client, sixFieldGet(p, field) >= fee, '元石不足：雇佣管家首月需 ' + fee)) break;
+      sixFieldSet(p, field, sixFieldGet(p, field) - fee);
+      st.启用 = true; st.欠费月 = 0; st.本月播种 = 0; st.本月产出 = 0;
+      st.雇佣月 = Math.floor((WORLD.days || 0) / 30);
+      st.结算月 = st.雇佣月;   // 首月已收费，月结同月不重复扣
+      log(p, '雇佣管家：付首月 ' + fee + ' 元石（按' + grade + '福地档），已设策略将在下次月结执行');
+      savePlayer(p); push(p); break;
+    }
+    case 'steward_set': {
+      const cfg = SIX().管家 || {}, opt = cfg.策略选项 || {};
+      if (!need(client, sixOk('管家'), '管家配置缺失，功能暂不可用')) break;
+      const st = stewardStateOf(p);
+      if (!need(client, st && st.启用, '须先雇佣管家才能设定策略')) break;
+      const raw = (msg.策略 && typeof msg.策略 === 'object') ? msg.策略 : msg;
+      const list0 = Array.isArray(raw.种植清单) ? raw.种植清单 : (st.策略.种植清单 || []);
+      const list = list0.map(x => String(x));
+      const white = stewardPlantables();
+      if (!need(client, list.every(x => white.includes(x)), '种植清单含不可种材料（白名单：' + white.join('、') + '）')) break;
+      let pri;
+      if (Array.isArray(raw.优先级)) pri = raw.优先级.map(x => Math.floor(Number(x)));
+      else if (raw.优先级 == null && Array.isArray(st.策略.优先级) && st.策略.优先级.length === list.length) pri = st.策略.优先级.slice();
+      else pri = (opt.优先级 || {}).默认 && Array.isArray((opt.优先级 || {}).默认) ? (opt.优先级 || {}).默认.slice() : [];
+      if (!need(client, pri.length === list.length && pri.every(x => isFinite(x)), '优先级须为与种植清单同序、同长度的整数数组')) break;
+      const inv0 = (opt.库存上限 || {}), lo = Number(inv0.下限) || 0, hi = Number(inv0.上限) || 0;
+      const cap = raw.库存上限 == null ? (st.策略.库存上限 != null ? st.策略.库存上限 : inv0.默认)
+        : Math.floor(Number(raw.库存上限));
+      if (!need(client, isFinite(cap) && cap >= lo && cap <= hi, '库存上限须在 ' + lo + '~' + hi + ' 之间')) break;
+      const auto = raw.成熟自动收 == null ? !!st.策略.成熟自动收 : (raw.成熟自动收 === true || raw.成熟自动收 === 'true');
+      // 工程C/经营深化：保留并校验两项新策略——仙材优先级（沿用优先级数组口径）、自动拆解阈值（0=关闭，读表可调）
+      const xcPri = Array.isArray(raw.仙材优先级) ? raw.仙材优先级.map(x => Math.floor(Number(x)) || 0)
+        : Array.isArray(st.策略.仙材优先级) ? st.策略.仙材优先级.slice() : pri.slice();
+      const thRaw = raw.自动拆解阈值 != null ? raw.自动拆解阈值 : st.策略.自动拆解阈值;
+      const threshold = Math.max(0, Math.floor(Number(thRaw) || 0));
+      st.策略 = { 种植清单: list, 优先级: pri, 库存上限: cap, 成熟自动收: auto,
+        仙材优先级: xcPri, 自动拆解阈值: threshold };
+      log(p, '管家策略已更新：种 ' + (list.join('、') || '（空）') + ' · 库存上限 ' + cap + ' · 成熟自动收 ' + (auto ? '开' : '关'));
+      savePlayer(p); push(p); break;
+    }
+    case 'steward_fire': {
+      const st = stewardStateOf(p);
+      if (!need(client, st && st.启用, '管家未在岗')) break;
+      st.启用 = false; st.欠费月 = 0; st.雇佣月 = null;   // 策略保留，供再次雇佣时沿用
+      log(p, '管家已辞退（策略保留，已下种灵田照常成熟）');
+      savePlayer(p); push(p); break;
+    }
     case 'aperture_action': {
       if (!need(client, !!p.aperture, '你还没有仙窍')) break;
       const a = p.aperture; const op = String(msg.op || '');
@@ -4482,16 +6138,21 @@ function handle(client, msg) {
         a.已挖 = (a.已挖 || []).concat(key).slice(-400);
         p.xianyuan = Math.min(xyCapOf(p), (p.xianyuan || 0) + 1);
         log(p, '采仙元矿脉：仙元 +1（' + (p.xianyuan || 0) + '/' + xyCapOf(p) + '）');
+        // Task #7：矿脉附加仙材抽取（读表概率 × 品级加成，日上限共享给灵田）
+        const _xm = xcRollHook(p, '矿脉', 300000 + Math.floor(WORLD.days || 0) * 7 + (a.已挖 || []).length);
+        if (_xm.length) log(p, '矿脉附带仙材：' + _xm.join('、'));
         savePlayer(p); push(p); break;
       }
       if (op === 'condense') {
         // count = 消耗的本转仙元颗数（默认 1）→ 得 count×ratio 颗仙元石（六转 1 仙元 → 1 石；七转 1 仙元 → 2 石）
         const ratio = xyStoneRatioOf(p);
         const n = Math.max(1, Math.min(99, Math.floor(Number(msg.count) || 1)));
-        const grant = n * ratio;
+        // 工程C：仙元精炼塔加成（读 增量成本说明 的百分比，可调）；未建塔加成 0，与既有口径一致
+        const towerBonus = guiCondenseTowerBonus(p);
+        const grant = Math.floor(n * ratio * (1 + towerBonus));
         if (!need(client, (p.xianyuan || 0) >= n, '仙元不足：凝结需 ' + n + ' 颗本转仙元（当前 ' + (p.xianyuan || 0) + '）')) break;
         p.xianyuan -= n; p.xianyuanStone = (p.xianyuanStone || 0) + grant;
-        log(p, '仙元凝结：-' + n + ' 仙元 → 仙元石 +' + grant + '（' + (p.zhuan || 6) + ' 转比例 1 颗本转仙元 = ' + ratio + ' 颗仙元石）');
+        log(p, '仙元凝结：-' + n + ' 仙元 → 仙元石 +' + grant + '（' + (p.zhuan || 6) + ' 转比例 1 颗本转仙元 = ' + ratio + ' 颗仙元石' + (towerBonus ? '；仙元精炼塔 +' + Math.round(towerBonus * 100) + '%' : '') + '）');
         savePlayer(p); push(p); break;
       }
       if (op === 'absorb') {
@@ -4509,21 +6170,31 @@ function handle(client, msg) {
       if (op === 'build') {
         if (!need(client, !!p.inAperture, '须先入仙窍')) break;
         const pos = p.aperturePos || a.位置; const 键 = String(msg.键 || '');
-        const def = (APERTURE_DOC.建筑 || []).find(b => b.键 === 键);
+        const def = apertureBuildDefs().find(b => b.键 === 键);   // 含 配置_六转玩法.json + 六转建筑树并入的建筑位
         if (!need(client, !!def, '没有这种仙窍建筑：' + 键)) break;
-        if (!need(client, (p.xianyuan || 0) >= (def.耗仙元 || 0), '仙元不足（需 ' + (def.耗仙元 || 0) + '）')) break;
+        // 工程C/建筑树：前置建筑已建 + 按转数扣仙材（低转优先，复用 xcTurnMatsInBag/xcZhuanOf）；无增量条目沿用原耗仙元
+        const prep = guiBuildPrep(p, 键);
+        if (!need(client, prep.ok, prep.err)) break;
+        const xyCost = prep.仙元 != null ? prep.仙元 : (Number(def.耗仙元) || 0);
+        if (!need(client, (p.xianyuan || 0) >= xyCost, '仙元不足（需 ' + xyCost + '）')) break;
         const dy = (def.占地 || [1, 1])[0], dx = (def.占地 || [1, 1])[1];
         if (!need(client, pos.行 + dy <= a.行 && pos.列 + dx <= a.列, '此处放不下（越出仙窍边界）')) break;
         const full = (a.建筑 || []).some(b => !(pos.行 + dy <= b.行 || pos.行 >= b.行 + (b.高 || 1) || pos.列 + dx <= b.列 || pos.列 >= b.列 + (b.宽 || 1)));
         if (!need(client, !full, '这里已有建筑占位')) break;
-        p.xianyuan -= (def.耗仙元 || 0);
+        p.xianyuan -= xyCost;
+        for (const x of prep.plan) matDeduct(p, x.名, x.数);
         a.建筑 = (a.建筑 || []).concat([{ 键, 行: pos.行, 列: pos.列, 高: dy, 宽: dx, 日: Math.floor(WORLD.days || 0) }]);
-        log(p, '仙窍立【' + def.名 + '】（' + pos.行 + ',' + pos.列 + '），耗仙元 ' + (def.耗仙元 || 0));
+        const matsTxt = prep.plan.map(x => x.名 + '×' + x.数).join('、');
+        log(p, '仙窍立【' + def.名 + '】（' + pos.行 + ',' + pos.列 + '），耗仙元 ' + xyCost + (matsTxt ? ' · 耗仙材 ' + matsTxt : '') +
+          (键 === '仙元精炼塔' ? '（仙元→仙元石凝结加成 +' + Math.round(guiCondenseTowerBonus(p) * 100) + '% 生效）' : ''));
         savePlayer(p); push(p); break;
       }
       if (op === 'plant') {
         if (!need(client, !!p.inAperture, '须先入仙窍')) break;
-        const 种 = String(msg.灵植 || ''); const 灵 = (APERTURE_DOC.灵植 || []);
+        const 种 = String(msg.灵植 || '');
+        // Task #7：仙材灵植并入可种白名单（从 仙材渠道.json 灵田挂点取，不硬编码材料名）
+        const 灵 = (APERTURE_DOC.灵植 || []).concat(
+          XC_MATS().filter(m => (m.挂点 || []).some(h => h.T === '灵田')).map(m => m.材料名));
         if (!need(client, 灵.includes(种), '仙窍里不能种这种灵植：' + 种)) break;
         if (!need(client, (a.建筑 || []).some(b => b.键 === '灵田'), '须先立一块【灵田】')) break;
         if (!need(client, (p.xianyuan || 0) >= 1, '仙元不足（播种需 1）')) break;
@@ -4538,6 +6209,9 @@ function handle(client, msg) {
         for (const f of (a.灵田 || [])) if (!f.收 && day >= f.熟) { f.收 = true; p.inventory[f.种] = (p.inventory[f.种] || 0) + 1; got.push(f.种); }
         if (!need(client, got.length > 0, '灵田里没有成熟可收的灵植')) break;
         log(p, '仙窍收灵田：' + got.join('、'));
+        // Task #7：灵田收获附加仙材抽取（与矿脉共享每日 2 件上限）
+        const _xg = xcRollHook(p, '灵田', 400000 + Math.floor(WORLD.days || 0) * 11 + (a.灵田 || []).length);
+        if (_xg.length) log(p, '灵田收获附带仙材：' + _xg.join('、'));
         savePlayer(p); push(p); break;
       }
       if (op === 'release') {
@@ -4723,11 +6397,188 @@ function handle(client, msg) {
     // ===== v0.4.4：养蛊 · 喂食（食物 = 现有材料，按六维匹配判定） =====
     case 'gu_feed': {
       if (!need(client, !p.dead, '已经死了，喂不了')) break;
+      // 工程A：带 实例ID 时为仙蛊喂食（补饱食度 + 温养值），无实例ID 走原有凡蛊喂养
+      if (msg.实例ID) {
+        const r = guiFeed(p, String(msg.实例ID), String(msg.mat || ''));
+        if (!need(client, r.ok, r.msg)) break;
+        log(p, r.msg); savePlayer(p); push(p); break;
+      }
       const r = feedGu(p, msg.gu, msg.mat);
       if (!need(client, r.ok, r.msg)) break;
       savePlayer(p); push(p); break;
     }
+    /* ===== 工程A：仙蛊核心系统 —— 事件型配方 / 饱食度管理 ===== */
+    case 'gu_event': {
+      if (!need(client, !!p.aperture && !p.fight, '须有仙窍且不在战斗中')) break;
+      const r = guiRunEvent(p, String(msg.id || ''), client, msg.选择);
+      if (!need(client, r.ok, r.msg)) break;
+      log(p, r.msg); persistWorld(); savePlayer(p); pushAll();
+      client.send({ type: 'gu_event_result', ok: true, 产物: String(msg.id || '') === 'EVENT_DINGXIANYOU' ? '定仙游蛊' : '神游蛊' });
+      break;
+    }
+    case 'gu_manage': {
+      const op = String(msg.op || ''), iid = String(msg.实例ID || '');
+      /* ===== 工程B/SINK5：拆解回收——站炼道大阵格 + 任意转数仙材 → 仙元 p.xianyuan（绝不产仙元石/凡间元石） ===== */
+      if (op === 'salvage') {
+        // 工程C：拆解唯一实现收敛到 guiSalvageDo（工坊 chaijie / 月结自动拆解共用），本入口保留原有 result 报文
+        const r = guiSalvageDo(p, String(msg.材料 || msg.材料名 || msg.name || ''));
+        if (!need(client, !!r.ok, r.msg)) break;
+        savePlayer(p); push(p);
+        client.send(Object.assign({ type: 'gu_manage_result', ok: true, op: 'salvage' }, r));
+        break;
+      }
+      /* ===== 工程B/SINK3：福地升格——六转+仙窍 + 按品级扣仙材 + 经营日软条件 → 品级全面收益 + xyCapOf 重算 ===== */
+      if (op === 'upgrade') {
+        const why = guiFudiReason(p);
+        if (!need(client, !why, why)) break;
+        const up = guiUpgradePrep(p);
+        if (!need(client, up.ok, up.err)) break;
+        const a = p.aperture, g = (APERTURE_DOC.品级 || {})[up.next] || {};
+        for (const x of up.plan) matDeduct(p, x.名, x.数);
+        a.品级 = up.next;
+        if (g.行) a.行 = g.行;
+        if (g.列) a.列 = g.列;
+        if (g.月产仙元) a.月产仙元 = g.月产仙元;
+        p.xianyuanMax = xyCapOf(p);   // 工程A：复用 xyCapOf 重算仙元池上限
+        log(p, '福地升格：' + up.cur + ' → ' + up.next + '（耗 ' + up.need + ' 件 ' + up.z + ' 转仙材，经营 ' + up.days +
+          ' 日）；仙元池上限重算为 ' + p.xianyuanMax);
+        savePlayer(p); push(p);
+        client.send({ type: 'gu_manage_result', ok: true, op: 'upgrade', 原品级: up.cur, 新品级: up.next,
+          消耗转数: up.z, 消耗件数: up.need, 经营游戏日: up.days, 最短经营游戏日: up.minDays, 仙元上限: p.xianyuanMax });
+        break;
+      }
+      const it = (p.仙蛊实例 || {})[iid];
+      if (!need(client, !!it, '没有这只仙蛊实例')) break;
+      if (op === 'abandon') {
+        // 主动放弃 / 放生：立即销毁并释放名额（R1；不受饿死保护边界约束）
+        if (!need(client, guiReleaseGu(p, it.名称, '主动放弃', iid), '放弃失败')) break;
+        persistWorld(); savePlayer(p); pushAll(); break;
+      }
+      if (op === 'starve_confirm') {
+        const a = p.aperture || {}, pend = a.仙蛊待饿死 || {};
+        if (!need(client, !!pend[iid] && it.类型 === '真', '该真蛊尚未进入饿死确认')) break;
+        if (!need(client, msg.确认 === true || msg.确认 === 'true', '真蛊饿死须二次确认')) break;
+        if (!need(client, guiStarveExec(p, iid, WORLD.days, '玩家确认饿死'), '饿死执行失败')) break;
+        persistWorld(); savePlayer(p); pushAll(); break;
+      }
+      if (!need(client, false, '未知仙蛊管理操作：' + op)) break;
+    }
+    /* ===== 工程B：一对一仙蛊交易（不上架宝黄天；名额原子转移；强提醒四要素；防对倒） ===== */
+    case 'gu_trade': {
+      /* 工程B/R2 两阶段确认：卖方 offer（发起动作=第一确认）→ 买方本人 accept（第二确认）。
+       * 绝不接受 msg.买方确认 / msg.卖方确认 作为成交依据——任何代传确认一律无效。 */
+      const op = String(msg.op || (msg.offerId ? 'accept' : 'offer'));
+      /* ---- 阶段二：买方用自己的连接 accept ---- */
+      if (op === 'accept' || op === 'decline') {
+        const offerId = String(msg.offerId || '');
+        const offer = (p.仙蛊交易邀约 || {})[offerId];   // 只从买方本人对象取，杜绝卖方/他人代传
+        if (!need(client, !!offer, '邀约不存在或已处理（只能由买方本人接受）')) break;
+        const seller = playerOf(offer.卖方ID);
+        if (op === 'decline') {
+          guiTradeOfferClear(seller, p, offerId);
+          if (seller) { log(seller, '买方拒绝了【' + offer.蛊名 + '】的交易邀约'); savePlayer(seller); push(seller); }
+          savePlayer(p); persistWorld(); push(p);
+          client.send({ type: 'gu_trade_result', ok: true, op: 'decline', offerId });
+          break;
+        }
+        const why = guiTradeOfferCheck(p, seller, offer);
+        if (why) {
+          guiTradeOfferClear(seller, p, offerId);   // 过期/失效邀约就地清理
+          if (!need(client, false, why)) break;
+        }
+        const name = offer.蛊名, iid = offer.实例ID,
+          remind = offer.强提醒 || guTradeReminder(name, guOwnerId(seller), guOwnerId(p));
+        // 同事务：卖方释放名额 + 买方占额 + 实例转移（工程A guiTransferQuota，含同账号/第三方占额拒绝）
+        const done = guiTransferQuota(seller, p, name, iid);
+        if (!need(client, done, '名额转移失败（目标有主/占额悬空），交易未成立')) break;
+        // guiTransferQuota 已删实例/转名额；此处同步清卖方 bag 与旧实例饱食度残留，杜绝「两端口径并存」
+        const _bi = (seller.bag || []).indexOf(name); if (_bi >= 0) seller.bag.splice(_bi, 1);
+        const _a = seller.aperture;
+        if (_a) for (const k of ['仙蛊饱食度', '仙蛊温养值', '仙蛊零日', '仙蛊警告', '仙蛊待饿死'])
+          if (_a[k]) delete _a[k][iid];
+        guiTradeOfferClear(seller, p, offerId);   // 成交后清邀约（双边镜像）
+        const zhuan = guRankOfX(name), n = guTradeWashMark(seller, p, zhuan);
+        guiTradeCooldown(seller, p, name, true);   // 成交后落同对手冷却（读防刷上限）
+        log(seller, '仙蛊交易成交：【' + name + '】(' + zhuan + '转) 唯一名额永久转移给 ' + guOwnerId(p) + '（不可撤销）');
+        log(p, '仙蛊交易成交：自 ' + guOwnerId(seller) + ' 接收【' + name + '】(' + zhuan + '转，全服唯一名额)');
+        persistWorld(); savePlayer(seller); savePlayer(p); pushAll();
+        client.send({ type: 'gu_trade_result', ok: true, op: 'accept', offerId, 强提醒: remind, 蛊名: name, 转数: zhuan,
+          卖方: guOwnerId(seller), 买方: guOwnerId(p), 实例ID: iid, 待审对倒: n >= 3 });
+        const sc = online.get(guOwnerId(seller));
+        if (sc) sc.send({ type: 'gu_trade_result', ok: true, op: 'settled', offerId, 蛊名: name });
+        break;
+      }
+      /* ---- 阶段一：卖方 offer（含无 op 的向后兼容路径：无 offerId 即视为 offer） ---- */
+      if (op !== 'offer') { if (!need(client, false, '未知 gu_trade 操作：' + op)) break; }
+      const name = String(msg.蛊名 || msg.目标蛊名 || msg.蛊 || '');
+      const buyerId = String(msg.买方 || msg.买家ID || msg.to || '');
+      const buyer = buyerId ? playerOf(buyerId) : null;
+      const remind = guTradeReminder(name, guOwnerId(p), buyerId);
+      const entry = guLedgerEntry(name);
+      const ownerOk = !!entry && String(entry.持有者ID) === guOwnerId(p);
+      const iid = String(msg.实例ID || '') || (ownerOk ? String(entry.实例ID) : '') || guInstFind(p, name) || '';
+      const mine = guInstFind(p, name);
+      if (!need(client, !!name, '缺少交易目标蛊名')) break;
+      if (!need(client, !!buyer, '找不到买方账号')) break;
+      if (!need(client, guIsXian(name), '一对一交易只处理仙蛊（六转及以上）')) break;
+      if (!need(client, guOwnerId(p) !== guOwnerId(buyer), '同账号拒绝：不能与自己交易仙蛊')) break;
+      if (!need(client, !guTradeRelated(p, buyer), '关联账号拒绝：买卖双方关联账号交集非空')) break;
+      if (!need(client, ownerOk && !!mine, '目标蛊名额不在卖方名下（目标有主/无主），拒绝成交')) break;
+      const coolWhy = guiTradeCooldown(p, buyer, name, false);
+      if (!need(client, !coolWhy, coolWhy)) break;
+      const offer = guiTradeOfferCreate(p, buyer, name, iid, remind);
+      savePlayer(p); savePlayer(buyer); persistWorld(); push(p);
+      if (online.has(guOwnerId(buyer))) push(buyer);
+      client.send({ type: 'gu_trade_result', ok: true, op: 'offer', offerId: offer.offerId, 强提醒: remind,
+        蛊名: name, 过期日: offer.过期日, 占额校验: { 通过: ownerOk, 持有者: entry && entry.持有者ID },
+        提示: '邀约已发送，须由买方本人确认（offer=卖方确认，买方 accept=第二确认）' });
+      break;
+    }
     // ===== 阶段2r：施工单新意图 =====
+    /* ===== 工程C：六转玩法第一批意图 ===== */
+    case 'tribulation_challenge': {
+      const a = p.aperture;
+      if (!need(client, !!a && !!p.ascended && (Number(p.zhuan) || 0) >= 6,
+        '须六转升仙并有仙窍才能引动灾劫')) break;
+      if (!need(client, !p.fight, '战斗中不能渡劫')) break;
+      if (String(msg.action || '') === 'panel') {
+        const cyc = guiTribCycle(p), j = a.劫 || {}, elapsed = Math.max(0, Math.floor(WORLD.days || 0) - Math.floor(a.起 || 0));
+        client.send({ type: 'tribulation_panel', 转: cyc.转, 周期: { 地灾年: cyc.地灾年, 天劫年: cyc.天劫年, 升转天劫: cyc.升转天劫, 年天: cyc.年天 },
+          已渡: { 地灾: Number(j.地灾) || 0, 天劫: Number(j.天劫) || 0 }, 距地灾天: Math.max(0, cyc.地灾天 - (elapsed % (cyc.地灾天 || 1))),
+          距天劫天: Math.max(0, cyc.天劫天 - (elapsed % (cyc.天劫天 || 1))), 已到期: !!guiTribDue(p) });
+        break;
+      }
+      const typ = guiTribStart(p);
+      if (!need(client, !!typ, '当前未到劫期（周期读 升仙.json.灾劫）')) break;
+      savePlayer(p); push(p);
+      client.send({ type: 'tribulation_result', ok: true, 类型: typ, 提示: '渡劫战斗已开始，胜则道痕+天地改良、败则损失部分产出（不毁档）' });
+      break;
+    }
+    case 'workshop_action': {
+      const action = String(msg.action || msg.act || '');
+      // 硬门槛：仿制/温养/阵纹/拆解全部要求 六转+仙窍+站炼道大阵格（与炼蛊/拆解共用 guiStandReason）
+      const why = guiStandReason(p);
+      if (!need(client, !why, why)) break;
+      if (action === 'panel') { client.send(Object.assign({ type: 'workshop_panel' }, guiWorkshopPanel(p))); break; }
+      let r = null;
+      if (action === 'fangzhi') r = guiWorkshopFangzhi(p, msg, client);
+      else if (action === 'wenyang') r = guiFeed(p, String(msg.实例ID || ''), String(msg.材料 || msg.mat || ''));
+      else if (action === 'zhenwen') {
+        const prep = guiZhenPrep(p, { 转数: Math.max(6, Math.min(9, Number(msg.转数) || 6)) }, true);
+        if (prep.err) r = { ok: false, msg: prep.err };
+        else {
+          guiZhenDeduct(p, prep.plan);
+          p.阵纹预备 = { 转: prep.z, 件: prep.need, 加成: prep.bonus, 返还: prep.refund, 日: Math.floor(WORLD.days || 0) };
+          r = { ok: true, msg: '阵纹仙材已入阵：+' + Math.round(prep.bonus * 100) + '% 稳固、下次合炼生效', 预备: p.阵纹预备 };
+        }
+      }
+      else if (action === 'chaijie') r = guiSalvageDo(p, String(msg.材料 || msg.材料名 || msg.name || ''));
+      else { need(client, false, '未知工坊操作：' + action); break; }
+      if (!need(client, !!(r && r.ok), (r && r.msg) || '操作失败')) break;
+      savePlayer(p); push(p);
+      client.send(Object.assign({ type: 'workshop_result', ok: true, action }, r));
+      break;
+    }
     case 'gu_refine': {   // 阶段3a：手动炼化一只未炼化蛊，一游戏日
       const name = String(msg.name || '');
       if (!need(client, p.phase === 'world' && !p.dead && !p.fight, '当前不能炼化')) break;
@@ -4950,6 +6801,139 @@ function handle(client, msg) {
       const _si = taskList(p).indexOf(tsk); if (_si >= 0) taskList(p).splice(_si, 1);
       syncTask(p); savePlayer(p); push(p); break;
     }
+    // ===== Task #4：宝黄天（系统挂牌 / 玩家挂单撮合；天庭已移除）=====
+    case 'baohuang_open':
+    case 'bht_query': {
+      const why = bhtGateReason(p); if (!need(client, !why, why)) break;
+      client.send(Object.assign({ type: 'bht_view', 意图: type }, bhtView(p))); break;
+    }
+    case 'bht_my': {
+      const why = bhtGateReason(p); if (!need(client, !why, why)) break;
+      client.send(Object.assign({ type: 'bht_my' }, bhtMyView(p))); break;
+    }
+    // 旧 baohuang_buy 保留为「系统挂牌购买」，读本轮权威表，客户端不会失去入口
+    case 'baohuang_buy': {
+      const why = bhtGateReason(p); if (!need(client, !why, why)) break;
+      const name = canonMatName(String(msg.材料 || msg.材料名 || msg.name || ''));
+      const t = bhtTierOf(name);
+      if (!need(client, !!t, '【' + name + '】不在宝黄天系统挂牌清单')) break;
+      const row = bhtSystemList(p).find(x => x.材料名 === name);
+      if (!need(client, !!row, '【' + name + '】本月未在宝黄天挂牌（下月重掷）')) break;
+      if (!need(client, row.库存 > 0, '【' + name + '】本月挂牌库存已售罄')) break;
+      if (!need(client, row.剩余额度 > 0,
+        '【' + name + '】本月购买已达上限（' + row.已购 + '/' + row.月上限 + '）')) break;
+      if (!need(client, bhtStoneGet(p) >= row.单价,
+        '仙元石不足（需 ' + row.单价 + '，当前 ' + bhtStoneGet(p) + '）')) break;
+      const L = xcLedger(p);
+      // 校验全过再落笔（原子）
+      bhtStoneSet(p, bhtStoneGet(p) - row.单价);
+      xcGrant(p, name, 1);
+      L.宝黄天月[name] = row.已购 + 1;
+      L.宝黄天系统购[name] = (Number(L.宝黄天系统购[name]) || 0) + 1;
+      log(p, '宝黄天系统挂牌购得【' + name + '】：−' + row.单价 + ' 仙元石（本月 ' + (row.已购 + 1) + '/' + row.月上限 + '）');
+      savePlayer(p); push(p);
+      client.send({ type: 'bht_result', ok: true, 意图: 'baohuang_buy', 材料名: name, 单价: row.单价 }); break;
+    }
+    case 'bht_list': {
+      const why = bhtGateReason(p); if (!need(client, !why, why)) break;
+      // 工程A/R2：仙蛊唯一、只以蛊换蛊，绝不在宝黄天以仙元石挂牌（不进可挂白名单）
+      const rawName = String(msg.材料名 || msg.材料 || msg.name || '');
+      if (guIsXian(rawName)) { client.send({ type: 'error', msg: '仙蛊唯一且只以蛊换蛊，不得在宝黄天挂牌买卖' }); break; }
+      const cfg = BHT().玩家挂单 || {}, name = canonMatName(rawName);
+      const t = bhtTierOf(name);
+      if (!need(client, !!t, '【' + name + '】不是可挂单的登记仙材')) break;
+      const qtyRaw = Number(msg.数量), priceRaw = Number(msg.单价);
+      const qty = Math.floor(qtyRaw), price = Math.floor(priceRaw);
+      if (!need(client, isFinite(qtyRaw) && qty === qtyRaw &&
+        qty >= (Number(cfg.数量下限) || 1) && qty <= (Number(cfg.数量上限) || 99),
+        '挂单数量须为 ' + (Number(cfg.数量下限) || 1) + '~' + (Number(cfg.数量上限) || 99) + ' 的整数')) break;
+      const range = bhtPriceRange(t.tier);
+      if (!need(client, isFinite(priceRaw) && price === priceRaw && price >= range.lo && price <= range.hi,
+        '挂单单价须在 ' + range.lo + '~' + range.hi + ' 仙元石（基准 ' + range.base + '）')) break;
+      const L = xcLedger(p), until = Number(L.下架冷却[name] || 0);
+      if (!need(client, until <= (WORLD.days || 0),
+        '【' + name + '】下架冷却中，还需 ' + Math.ceil(until - (WORLD.days || 0)) + ' 游戏日')) break;
+      if (!need(client, matOwnCount(p, name) >= qty, '库存不足：挂单需 ' + qty + ' 件【' + name + '】')) break;
+      // 托管先入 world，杜绝挂空单 / 重复上架
+      matDeduct(p, name, qty);
+      WORLD.bhtSeq = Number(WORLD.bhtSeq || 0) + 1;
+      const id = WORLD.bhtSeq;
+      WORLD.bhtEscrow = WORLD.bhtEscrow || {};
+      WORLD.bhtEscrow[id] = { 挂单ID: id, 材料名: name, 数量: qty, 托管日: WORLD.days };
+      WORLD.bhtListings = (WORLD.bhtListings || []).concat([{ 挂单ID: id,
+        卖家ID: String(p.id || p.accountId), 卖家名: p.nick || '', 材料名: name,
+        数量: qty, 单价: price, 挂单游戏日: WORLD.days, 状态: '在售' }]);
+      persistWorld(); savePlayer(p); pushAll();
+      log(p, '宝黄天挂单 #' + id + '：【' + name + '】×' + qty + ' @ ' + price + ' 仙元石（材料已托管）');
+      client.send({ type: 'bht_result', ok: true, 意图: 'bht_list', 挂单ID: id }); break;
+    }
+    case 'bht_cancel': {
+      const why = bhtGateReason(p); if (!need(client, !why, why)) break;
+      const id = Number(msg.挂单ID != null ? msg.挂单ID : msg.id);
+      const list = WORLD.bhtListings || [], i = list.findIndex(x => x && x.挂单ID === id);
+      if (!need(client, i >= 0, '挂单不存在')) break;
+      const it = list[i], meId = String(p.id || p.accountId);
+      if (!need(client, String(it.卖家ID) === meId, '只能下架自己的挂单')) break;
+      if (!need(client, it.状态 === '在售', '该挂单已不在售')) break;
+      const cdDays = Number(((BHT().玩家挂单 || {}).下架冷却 || {}).冷却游戏日) || 0;
+      const esc = (WORLD.bhtEscrow || {})[id];
+      if (!need(client, !!esc, '托管记录缺失，无法下架')) break;
+      // 校验通过后一次性落笔
+      it.状态 = '已下架';
+      p.inventory = p.inventory || {};
+      p.inventory[esc.材料名] = (p.inventory[esc.材料名] || 0) + esc.数量;
+      delete WORLD.bhtEscrow[id];
+      const L = xcLedger(p); L.下架冷却[it.材料名] = Number(WORLD.days || 0) + cdDays;
+      persistWorld(); savePlayer(p); pushAll();
+      log(p, '宝黄天下架 #' + id + '：【' + it.材料名 + '】×' + esc.数量 + ' 已退回（冷却 ' + cdDays + ' 游戏日）');
+      client.send({ type: 'bht_result', ok: true, 意图: 'bht_cancel', 挂单ID: id }); break;
+    }
+    case 'bht_buy': {
+      const why = bhtGateReason(p); if (!need(client, !why, why)) break;
+      const id = Number(msg.挂单ID != null ? msg.挂单ID : msg.id);
+      const it = (WORLD.bhtListings || []).find(x => x && x.挂单ID === id);
+      if (!need(client, !!it && it.状态 === '在售', '挂单不存在或已不在售')) break;
+      const meId = String(p.id || p.accountId);
+      if (!need(client, it.卖家ID !== meId, '不能购买自己挂出的仙材')) break;
+      const seller = playerOf(it.卖家ID);
+      if (!need(client, !!seller, '卖家不存在')) break;
+      const mine = p.关联账号 || [], theirs = seller.关联账号 || [];
+      if (!need(client, !mine.some(x => theirs.includes(x)), '关联账号之间禁止交易')) break;
+      const t = bhtTierOf(it.材料名);
+      if (!need(client, !!t, '挂单材料不在宝黄天登记清单')) break;
+      const range = bhtPriceRange(t.tier);
+      if (!need(client, it.单价 >= range.lo && it.单价 <= range.hi, '挂单价格越界，交易取消')) break;
+      const cap = Number(((BHT().系统挂牌 || {}).月购买上限 || {})[t.tier]) || 0;
+      const L = xcLedger(p), used = Number(L.宝黄天月[it.材料名] || 0);
+      if (!need(client, used < cap,
+        '【' + it.材料名 + '】本月购买已达上限（' + used + '/' + cap + '）')) break;
+      const total = Number(it.单价) * Number(it.数量);
+      if (!need(client, bhtStoneGet(p) >= total,
+        '仙元石不足（需 ' + total + '，当前 ' + bhtStoneGet(p) + '）')) break;
+      const esc = (WORLD.bhtEscrow || {})[id];
+      if (!need(client, !!esc && esc.材料名 === it.材料名 && esc.数量 === it.数量,
+        '托管材料异常，交易取消')) break;
+      const feeCfg = (BHT().玩家挂单 || {}).手续费 || {};
+      const fee = Math.max(Number(feeCfg.下限) || 0, Math.ceil(total * (Number(feeCfg.费率) || 0)));
+      if (!need(client, total > fee, '成交额不足以支付手续费')) break;
+      // ===== 校验全部通过 → 一次性原子成交 =====
+      bhtStoneSet(p, bhtStoneGet(p) - total);
+      bhtStoneSet(seller, bhtStoneGet(seller) + (total - fee));
+      delete WORLD.bhtEscrow[id];
+      it.状态 = '已成交';
+      xcGrant(p, it.材料名, it.数量);
+      L.宝黄天月[it.材料名] = used + 1;
+      bhtTradeMark(p, it.卖家ID, total, '买');
+      bhtTradeMark(seller, meId, total, '卖');
+      persistWorld(); savePlayer(p); savePlayer(seller); pushAll();
+      log(p, '宝黄天买入挂单 #' + id + '：【' + it.材料名 + '】×' + it.数量 +
+        '，付 ' + total + ' 仙元石（手续费 ' + fee + ' 已销毁，卖方到账 ' + (total - fee) + '）');
+      client.send({ type: 'bht_result', ok: true, 意图: 'bht_buy', 挂单ID: id,
+        总额: total, 手续费: fee, 卖方到账: total - fee }); break;
+    }
+    case 'tianting_exchange': {   // 白名单已移除；保留死分支仅作口径说明
+      client.send({ type: 'error', msg: '天庭流通已关闭，9 转仙材请走宝黄天 / 仙窍' }); break;
+    }
     case 'redeem_merit': {
       if (!need(client, isB(p, 'bounty'), '不在悬赏榜')) break;
       const fk = factionKey(p);   // P1：可用其他寨的功绩商店，功绩仍按各寨独立
@@ -4971,12 +6955,38 @@ function handle(client, msg) {
       const gu = {};
       (p.bag || []).forEach(n => { gu[n] = (gu[n] || 0) + 1; });
       // 2u：损伤期蛊不可继续合炼（同源 engine.refineCheck 判定）
+      /* Task #3：旧名 / 正名 / 泛称三套键都补齐，让 engine.refineCheck 在不改配方的前提下认账 */
       const mats = Object.assign({}, p.inventory || {});
+      for (const [oldName, newName] of Object.entries(MAT_ALIAS_PAIRS)) {
+        if (!mats[oldName] && mats[newName]) mats[oldName] = mats[newName];
+        if (!mats[newName] && mats[oldName]) mats[newName] = mats[oldName];
+      }
+      for (const g of MAT_ALIAS_GROUPS) {
+        const totalOwn = groupOwnCount(p, g);
+        for (const label of (g.泛称 || [])) mats[label] = totalOwn;
+      }
       const adv = adventureOfP(p);
       const chk = E.refineCheck({ gu, mats, stones: p.stones, zhenyuan: p.zhenyuan,
         zhuan: p.zhuan, refineBonus: adv.refineBonus + soulRefineBonus(p),
         damagedGu: p.damagedGu, worldDays: WORLD.days }, id);
       if (!need(client, chk.ok, chk.reason)) break;
+      /* HL003 泛称→具体组：engine 只校验「至少 1」，这里按别名表份数补足 9 只的硬门槛 */
+      const groupShort = [];
+      for (const g of MAT_ALIAS_GROUPS) {
+        const used = (chk.recipe && chk.recipe.材料 || []).some(m => (g.泛称 || []).includes(m));
+        if (!used) continue;
+        const have = groupOwnCount(p, g), needN = Number(g.份数) || 1;
+        if (have < needN) groupShort.push(g.正名 + '×' + needN + '（现有 ' + have + '）');
+      }
+      if (!need(client, !groupShort.length, '缺少材料：' + groupShort.join('、'))) break;
+      /* 工程A：仙蛊炼制在扣料前跑产物判定矩阵 + 名额账本预检（目标有主绝不静默，默认全额退料） */
+      let _xianType = null, _xianMain = null;
+      if (guIsXian(chk.recipe && chk.recipe.输出)) {
+        _xianMain = guiMainTypeOfInputs(p, (chk.recipe.输入 || []).map(x => x.n));
+        const _pre = guiPreCheck(p, chk.recipe.输出, _xianMain, client, msg.选择);
+        if (!_pre.ok) break;
+        _xianType = _pre.type;
+      }
       // v0.5.60：未炼化的蛊也可以作为合炼材料（不再校验 refinedGu）
       // 扣蛊（从空窍袋里按数量移除）/ 扣材料 / 扣元石与真元
       const r = chk.recipe;
@@ -4990,15 +7000,48 @@ function handle(client, msg) {
           Number((p.guStock || {})[_bm] || 0) + Number((p.inventory || {})[_bm] || 0);
         if (_ownAll >= 1 && (_ownAll - 1) < _needQ) _bmUsed = _bm;
       }
-      const _rate = Math.min(1, Number(chk.rate || 0) + (_bmUsed ? 0.10 : 0));
+      /* Task #3：炼道大阵——站位加成在发起时算一次并锁进 job；不满足只不加成，不拦截合炼 */
+      const _arr = arrayStandInfo(p);
+      if (!_arr.命中) {
+        const _hint = arrayHint();
+        if (_hint) client.send({ type: 'error', msg: _hint });
+      }
+      /* 工程B/SINK2：阵纹耗材——玩家主动付费的可选档，未付费无此档；扣料在配方扣料之后统一进行。
+         工程C：工坊 zhenwen 预置的阵纹（已扣料）在此消费，不再二次扣料；无预置则走原付费路径。 */
+      const _pre = p.阵纹预备;
+      const _preZ = Math.max(6, Math.min(9, Number(r && r.转数) || guRankOfX(r && r.输出) || 6));
+      let _usePre = false, _zhen;
+      if (_pre && Number(_pre.转) === _preZ && Number(_pre.件) > 0) {
+        _usePre = true;
+        _zhen = { on: true, z: _pre.转, need: _pre.件, plan: [], bonus: Number(_pre.加成) || 0,
+          refund: Number(_pre.返还) || 0, err: '' };
+        delete p.阵纹预备;
+      } else _zhen = guiZhenPrep(p, r, msg.阵纹 === true || msg.用阵纹 === true);
+      if (_zhen.err) { if (client) client.send({ type: 'error', msg: _zhen.err }); break; }
+      const _rate = Math.min(sixRateCap(), Number(chk.rate || 0) +
+        (_bmUsed ? sixBenmingBonus() : 0) + (_arr.命中 ? _arr.加成 : 0) +
+        (_zhen.on ? _zhen.bonus : 0));
       for (const x of (r.输入 || [])) {
+        // 工程A/R1：仙蛊作主材被炼制消耗 → 同事务释放全服名额（bag 由下面统一移除）
+        for (let _k = 0; _k < (Number(x.q) || 1); _k++) guConsumeForRefine(p, x.n);
         let left = x.q;
         p.bag = (p.bag || []).filter(n => {
           if (n === x.n && left > 0) { left--; return false; }
           return true;
         });
       }
-      for (const m of (r.材料 || [])) p.inventory[m] = Math.max(0, (p.inventory[m] || 0) - 1);
+      for (const m of (r.材料 || [])) {
+        const g = groupAliasOf(m);
+        if (g) {
+          let left = Number(g.份数) || 1;
+          for (const mem of (g.成员 || [])) {
+            if (left <= 0) break;
+            const take = Math.min(left, matOwnCount(p, mem));
+            matDeduct(p, mem, take); left -= take;
+          }
+        } else matDeduct(p, m, 1);
+      }
+      if (_zhen.on && !_usePre) guiZhenDeduct(p, _zhen.plan);   // 工程B/SINK2：阵纹仙材额外扣料（转数≥目标转数）；工程C预置档已扣
       p.stones -= chk.costStone;
       p.zhenyuan = Math.max(0, p.zhenyuan - chk.costZy);
       if (_bmUsed && p.benming === _bmUsed) p.benming = null;   // 本命蛊已入炉（失败由 settleRefineJobs 原样归还并复名）
@@ -5008,10 +7051,17 @@ function handle(client, msg) {
       p.refineJobs.push({ id, 名称: r.配方名, 输出: r.输出, 率: _rate,
         变异率: adv.mutateBonus || 0, 变异品质: adv.mutateQuality || 0,
         失败: r.失败, 投入蛊: inputs, 本命投入: !!_bmUsed, 本命名称: _bmUsed,
+        阵法加成: _arr.命中 ? _arr.加成 : 0, 阵法品级: _arr.命中 ? _arr.品级 : '',
+        仙蛊产物类型: _xianType, 仙蛊主材类型: _xianMain,
+        阵纹已付: _zhen.on, 阵纹加成: _zhen.on ? _zhen.bonus : 0, 阵纹返还提升: _zhen.on ? _zhen.refund : 0,
+        阵纹目标转: _zhen.z,
         untilDays: WORLD.days + (chk.days || 1) });
       ch1Of(p).craftTry = true;
       log(p, '开始合炼【' + r.配方名 + '】· 成功率 ' + Math.round(_rate * 100) +
-        '%（含炼蛊加成' + (_bmUsed ? '；含本命蛊【' + _bmUsed + '】+10%，失败不损失' : '') + '）· 需 ' + (chk.days || 1) + ' 游戏天');
+        '%（含炼蛊加成' + (_bmUsed ? '；含本命蛊【' + _bmUsed + '】+' + Math.round(sixBenmingBonus() * 100) + '%，失败不损失' : '') +
+        (_arr.命中 ? '；含炼道大阵 +' + _arr.百分点 + '%' : '') +
+        (_zhen.on ? '；含阵纹稳固 +' + Math.round(_zhen.bonus * 100) + '%（另耗 ' + _zhen.need + ' 件≥' + _zhen.z + '转仙材）' : '') +
+        '）· 需 ' + (chk.days || 1) + ' 游戏天');
       push(p);
       break;
     }
@@ -5025,9 +7075,20 @@ function handle(client, msg) {
         const list = E.materialFilter(MAT_LIST, cats, q);
         client.send({ type: 'codex', kind, columns: cols, total: MAT_LIST.length,
           count: list.length, cats: E.materialCats(MAT_LIST), 新增材料: NEW_MAT,
-          items: list.map(x => ({ 名称: x.名称, 分类: x.分类, 出现次数: x.出现次数,
-            求证: x.求证, 仙材: !!x.仙材, 作用说明: x.作用说明,
-            获取方式: (E.MAT_SOURCES && E.MAT_SOURCES[x.名称]) || '未知' })) });
+          items: list.map(x => {
+            const g = MAT_GRADE[x.名称] || {};
+            return { 名称: x.名称, 分类: x.分类, 出现次数: x.出现次数,
+              求证: x.求证, 仙材: !!(g.仙材 != null ? g.仙材 : x.仙材),
+              仙转数: g.仙转数 != null ? g.仙转数 : (x.仙转数 != null ? x.仙转数 : null),
+              玩法转数: g.转数 != null ? g.转数 : null,
+              品相: g.品相 || x.品相 || '',
+              仙级渠道: g.仙级渠道 || x.仙级渠道 ||
+                ((XC_MATS().find(xm => xm.材料名 === x.名称) || {}).渠道 || []).join('／') || '',
+              非转数材料: g.仙转数 == null && !!(g.仙材 != null ? g.仙材 : x.仙材),
+              作用说明: x.作用说明,
+              获取方式: MAT_SOURCE_BY_NAME[x.名称] ||
+                (E.MAT_SOURCES && E.MAT_SOURCES[x.名称]) || x.获取方式 || '未知' };
+          }) });
         break;
       }
       if (kind === '机制') {
@@ -5258,6 +7319,24 @@ function handle(client, msg) {
     case 'gu_use': {
       if (!need(client, p.phase === 'world' && !p.dead && !p.fight, '当前不能使用蛊虫')) break;
       const gn = String(msg.name || '');
+      // 工程A：仙蛊施放——沉睡（饱食度 0）不可施放；施放一次扣饱食度；消耗型施放即销毁并释放名额
+      const _xIid = guInstFind(p, gn);
+      if (_xIid) {
+        const _it = p.仙蛊实例[_xIid];
+        if (!need(client, guiSatGet(p, _xIid) > (guiSatRange()[0]), '【' + gn + '】饱食度归零陷入沉睡，不能施放')) break;
+        const _castCost = guiNum('饱食度.消耗.施放一次', 0);    // 表内为负值（如 -8），直接作为增量
+        guiSatChange(p, _xIid, _castCost, WORLD.days, '施放');
+        const _fullBonus = guiNum('饱食度.喂食.满值施放加成', 0);
+        if (_fullBonus && guiSatGet(p, _xIid) >= guiNum('饱食度.满值', 100))
+          log(p, '【' + _it.显示名 + '】饱食度满值，施放加成 +' + Math.round(_fullBonus * 100) + '%');
+        if (_it.类型 === '消耗') {
+          guiReleaseGu(p, gn, '消耗型仙蛊施放', _xIid);
+          persistWorld();
+        }
+        log(p, '施放仙蛊【' + _it.显示名 + '】：饱食度 ' + _castCost +
+          '（现 ' + guiSatGet(p, _xIid) + '）' + (_it.类型 === '消耗' ? '，用后销毁并释放名额，可再炼' : ''));
+        savePlayer(p); push(p); break;
+      }
       const gq = E.GU_EQUIP[gn];
       if (!need(client, gq && gq.状态 === 'landed' && gq.通道 === 'use_once', '【' + gn + '】不是可使用型蛊虫')) break;
       if (!need(client, (p.bag || []).includes(gn), '背包里没有【' + gn + '】')) break;
@@ -5635,10 +7714,134 @@ function outdoorSpot(p) {
   return null;
 }
 
+/* ===== 工程C：灾劫周期挑战（复用 finishBattle 战斗流程，周期读 升仙.json.灾劫，胜败后果读 配置_仙蛊炼制.json） ===== */
+/** 灾劫到期判定：六转升仙 + 有仙窍 + 不在战斗中 + 到达劫期（地灾/天劫任一逾期先算天劫）；返回 {类型,序,周期} 或 null */
+function guiTribDue(p) {
+  if (!p || !p.ascended || (Number(p.zhuan) || 0) < 6 || !p.aperture || p.fight) return null;
+  const cyc = guiTribCycle(p), a = p.aperture;
+  if (!(cyc.地灾天 > 0) && !(cyc.天劫天 > 0)) return null;
+  const elapsed = Math.max(0, Math.floor(WORLD.days || 0) - Math.floor(a.起 || 0));
+  const j = a.劫 || (a.劫 = { 地灾: 0, 天劫: 0 });
+  const eT = cyc.天劫天 > 0 ? Math.floor(elapsed / cyc.天劫天) : 0;
+  const eD = cyc.地灾天 > 0 ? Math.floor(elapsed / cyc.地灾天) : 0;
+  if (eT > (Number(j.天劫) || 0)) return { 类型: '天劫', 序: eT, 周期: cyc };
+  if (eD > (Number(j.地灾) || 0)) return { 类型: '地灾', 序: eD, 周期: cyc };
+  return null;
+}
+/** 发起渡劫战斗：复用 buildFightUnits / finishBattle，不另起战斗系统；敌方属性镜像玩家面板（同源 E.levelStats，不散落新数值） */
+function guiTribStart(p) {
+  const due = guiTribDue(p);
+  if (!due) return '';
+  const s = E.levelStats(Math.max(6, Number(p.zhuan) || 6), Number(p.xiao) || 0);
+  const pr = { 名称: due.类型 + '·' + ((p.aperture || {}).品级 || '小') + '福地',
+    HP: Math.max(1, Math.floor(s.hpMax)), 攻: Math.max(1, Math.floor(s.power)), 减伤: 0,
+    速: Math.max(1, Number(s.speed) || 10), 转数: Math.max(6, Number(p.zhuan) || 6), 阶级: '首领' };
+  const en = decorateEnemy(E.makeEnemy('profile', p.hpMax, pr, 'e1'));
+  en.name = pr.名称; en.kind = 'tribulation';
+  const fu = buildFightUnits(p, [en]);
+  p.fight = { kind: 'tribulation', tier: 'tribulation', mobPoint: '仙窍', running: true,
+    trib: { 类型: due.类型, 序: due.序, 周期: due.周期 },
+    units: fu.units, progress: fu.progress, target: fu.target || 'e1', petBind: petBindOf(p), logs: [] };
+  log(p, '【' + due.类型 + '】降临（第 ' + due.序 + ' 次，' + due.周期.年天 + ' 日/年）！须渡劫，胜则道痕+天地改良');
+  return due.类型;
+}
+/** 渡劫胜利后果：福地新增道痕 + 天地改良（提升特产概率/产出，由 xcRollFudi 读品级表生效）；过 N 次天劫升七转（周期读升仙.json） */
+function guiTribWin(p, trib) {
+  const a = p.aperture; if (!a) return null;
+  a.道痕 = (Number(a.道痕) || 0) + 1;
+  const order = (XC_NUM().品级顺序 || ['小', '中', '上', '特等']).length || 4;
+  a.天地改良 = Math.min(Math.max(0, order - 1), (Number(a.天地改良) || 0) + 1);
+  a.劫 = a.劫 || {};
+  a.劫[trib.类型] = Math.max(Number(a.劫[trib.类型]) || 0, Number(trib.序) || 0);
+  let 升转 = false;
+  if (trib.类型 === '天劫') {
+    const needN = Math.max(1, Math.floor(Number(trib.周期.升转天劫) || 0));
+    if (needN > 0 && (Number(a.劫.天劫) || 0) >= needN && (Number(p.zhuan) || 6) < 7) {
+      p.zhuan = 7; 升转 = true; recalcStats(p);
+    }
+  }
+  const msg = '渡劫成功【' + trib.类型 + '】：道痕 +1（现 ' + a.道痕 + '）· 天地改良 ' + a.天地改良 +
+    ' 档（特产概率/产出按品级表提升）' + (升转 ? ' · 已渡满 ' + a.劫.天劫 + ' 次天劫，福地扩张、晋升七转' : '');
+  log(p, msg);
+  return { 类型: trib.类型, 道痕: a.道痕, 天地改良: a.天地改良, 升转: 升转, 品级未变: a.品级 };
+}
+/** 渡劫失败后果：按配置「渡劫战斗.败」文案抽比例扣当月产出（xcGrant 记账的 L.月产），不毁档、不降品级、不动仙元石/名额/仙蛊 */
+function guiTribLoss(p, trib) {
+  const a = p.aperture; if (!a) return null;
+  const txt = guiGet('六转玩法第一批.灾劫周期挑战.渡劫战斗.败', '');
+  const ratio = Math.max(0, Math.min(1, guiPctFromText(txt, 0)));
+  const L = xcLedger(p), lost = {}; let total = 0;
+  for (const [n, c] of Object.entries(L.月产 || {})) {
+    const cut = Math.min(Math.floor(Number(c) * ratio), matOwnCount(p, n));
+    if (cut > 0) { matDeduct(p, n, cut); lost[n] = cut; total += cut; }
+  }
+  a.劫 = a.劫 || {};
+  a.劫[trib.类型] = Math.max(Number(a.劫[trib.类型]) || 0, Number(trib.序) || 0);
+  const 不毁档 = guiGet('六转玩法第一批.灾劫周期挑战.渡劫战斗.不毁档', true) !== false;
+  const msg = '渡劫失败【' + trib.类型 + '】：损失当月产出 ' + Math.round(ratio * 100) + '%（' + total +
+    ' 件）· 不毁档' + (不毁档 ? '（仙蛊/名额/品级/仙元石均未动）' : '');
+  log(p, msg);
+  return { 类型: trib.类型, 比例: ratio, 扣除: lost, 件数: total, 不毁档: 不毁档, 品级未变: a.品级 };
+}
+/* ===== 工程C：仿蛊工坊（workshop_action）——只做门槛/面板/入口聚合，逻辑复用 炼蛊/SINK1/SINK2/SINK5 ===== */
+/** 工坊面板：站位是否命中阵法 + 四类操作消耗/产出（全读表，客户端不内置数值） */
+function guiWorkshopPanel(p) {
+  const stand = arrayStandInfo(p);
+  return {
+    命中阵法: !!stand.命中, 站位加成百分点: stand.百分点, 品级: stand.品级,
+    站位提示: guiStandReason(p),
+    门槛: '六转升仙 + 有仙窍 + 站炼道大阵格（与炼蛊/拆解共用硬门槛）',
+    操作: {
+      fangzhi: { 说明: '仿制仙蛊（伪蛊不占名额）', 温养比例: guiNum('饱食度.喂食.温养值补充比例', 0),
+        产出: guiGet('炼蛊.仙蛊分类.常驻伪蛊', {}) },
+      wenyang: { 说明: 'SINK1 养仙蛊补温养值', 按转数恢复: guiGet('饱食度.喂食.按转数恢复', {}),
+        温养值补充比例: guiNum('饱食度.喂食.温养值补充比例', 0) },
+      zhenwen: { 说明: 'SINK2 阵纹耗材', 消耗按目标转数: guiGet('仙材消耗P0.阵纹耗材.消耗.按目标转数', {}),
+        阵纹稳固加成: guiNum('仙材消耗P0.阵纹耗材.收益.阵纹稳固加成', 0),
+        失败返还提升: guiNum('仙材消耗P0.阵纹耗材.收益.失败返还提升', 0) },
+      chaijie: { 说明: 'SINK5 拆解回收', 产出按转数: guiGet('仙材消耗P0.拆解回收.产出.按转数', {}),
+        每日上限: guiNum('仙材消耗P0.拆解回收.每日上限.件数', 0), 产仙元石: false }
+    }
+  };
+}
+/** 仿制：复用炼蛊校验 E.refineCheck + 现有扣料口径 + grantGu 伪蛊发放（伪不占名额、伪不生真） */
+function guiWorkshopFangzhi(p, msg, client) {
+  const id = String(msg.id || msg.配方 || '');
+  const gu = {}; (p.bag || []).forEach(n => { gu[n] = (gu[n] || 0) + 1; });
+  const mats = Object.assign({}, p.inventory || {});
+  for (const [oldName, newName] of Object.entries(MAT_ALIAS_PAIRS)) {
+    if (!mats[oldName] && mats[newName]) mats[oldName] = mats[newName];
+    if (!mats[newName] && mats[oldName]) mats[newName] = mats[oldName];
+  }
+  for (const g of MAT_ALIAS_GROUPS) for (const label of (g.泛称 || [])) mats[label] = groupOwnCount(p, g);
+  const adv = adventureOfP(p);
+  const chk = E.refineCheck({ gu, mats, stones: p.stones, zhenyuan: p.zhenyuan, zhuan: p.zhuan,
+    refineBonus: adv.refineBonus + soulRefineBonus(p), damagedGu: p.damagedGu, worldDays: WORLD.days }, id);
+  if (!chk.ok) return { ok: false, msg: chk.reason || '配方校验未通过' };
+  const r = chk.recipe || {}, out = String(r.输出 || '');
+  if (!guIsXian(out)) return { ok: false, msg: '仿制工坊只处理仙蛊配方（六转及以上）' };
+  for (const x of (r.输入 || [])) {
+    for (let k = 0; k < (Number(x.q) || 1); k++) guConsumeForRefine(p, x.n);
+    let left = Number(x.q) || 1;
+    p.bag = (p.bag || []).filter(n => { if (n === x.n && left > 0) { left--; return false; } return true; });
+  }
+  for (const m of (r.材料 || [])) {
+    const g = groupAliasOf(m);
+    if (g) { let left = Number(g.份数) || 1;
+      for (const mem of (g.成员 || [])) { if (left <= 0) break; const take = Math.min(left, matOwnCount(p, mem)); matDeduct(p, mem, take); left -= take; } }
+    else matDeduct(p, m, 1);
+  }
+  p.stones = Math.max(0, Number(p.stones || 0) - (Number(chk.costStone) || 0));
+  p.zhenyuan = Math.max(0, Number(p.zhenyuan || 0) - (Number(chk.costZy) || 0));
+  const iid = grantGu(p, out, '仿蛊工坊·仿制', { 类型: '伪', 主材类型: '伪', 允许伪: true });
+  return { ok: !!iid, msg: '仿制完成：伪·' + out + '（伪蛊不占全服名额）', 产物: iid, 蛊名: out, 类型: '伪',
+    材料消耗: (r.材料 || []).slice() };
+}
 // ---------- 战斗结算 ----------
 function finishBattle(p, win) {
   const f = p.fight;
   if (!f) return;
+  const _trib = (f.kind === 'tribulation' && f.trib) ? f.trib : null;   // 工程C：渡劫战复用本流程，按胜败走灾劫后果
   // v0.4.12：战死的被奴役野兽从存档里删掉（之后可以重新奴役）；本场绑定表随战斗丢弃
   if (f.units) for (const u of f.units) {
     if (u && u.pet && u.petGu && u.hp <= 0 && p.pets && p.pets[u.petGu]) {
@@ -5658,6 +7861,13 @@ function finishBattle(p, win) {
       : f.profile ? '击败【' + f.profile.名称 + '】' : '闯关胜';
     log(p, winWord + '：经验 +' + gained +
       (gained < wx ? '（已达当前需求上限，不再累积）' : '') + '、元石 +' + CFG.WIN_STONE);
+    // Task #7：仙窍猎荒兽胜利附加仙材抽取（读表概率 × 品级加成，日上限 2）
+    if (f.kind === 'huang') {
+      const _xh = xcRollHook(p, '猎荒兽', 500000 + Math.floor(WORLD.days || 0) * 13);
+      if (_xh.length) log(p, '猎荒兽胜利获得仙材：' + _xh.join('、'));
+    }
+    // 工程C：渡劫胜利——福地道痕 + 天地改良（特产概率/产出由 xcRollFudi 读表生效）
+    if (_trib) guiTribWin(p, _trib);
     // v0.3 第一章：首战计数；猎场热度：本场计入当前格
     ch1Of(p).win++;
     // v0.5.1：秘境战不计猎场热度，也不参与悬赏任务收尾（秘境是独立玩法）
@@ -5833,6 +8043,9 @@ function finishBattle(p, win) {
     // 进阶改为手动：胜利经验只累计，等玩家点「进阶」，不论大小阶都不自动升
     // v0.5.1：秘境层数推进 / 通关结算（放在最后，避免打乱既有奖励与连战判定）
     if (f.kind === 'secret' && f.secret) secretFloorWin(p, f);
+  } else if (_trib) {
+    // 工程C：渡劫战败只按配置扣当月产出——不触发 KO/元石损失，不毁档、不降品级（胜败后果全读 渡劫战斗）
+    guiTribLoss(p, _trib);
   } else {
     const loss = Math.floor(p.stones * CFG.KO_STONE);
     p.stones -= loss;
@@ -5866,9 +8079,11 @@ function worldTick() {
   WORLD.days += t.worldDays;
 
   // Q：挂机 = 服务端检测到玩家离线（无连接），不再看无操作时长；离线玩家仍按挂机推进世界时钟
-  const ids = new Set([...online.keys(), ...store.allPlayers().map(r => r.account_id)]);
+  const ids = new Set([...online.keys(), ...allPlayerIds()]);
   for (const id of ids) {
     const p = playerOf(id); if (!p) continue;
+    // v0.6.3：三气空域由服务端 1s tick 推进衰减与到时结算；断线不暂停、重连恢复同一局
+    if (qiTickOne(p, Date.now())) { savePlayer(p); push(p); }
     p.idle = !online.has(id);
     const tick = E.tickDays(1, p.idle);
     const burn = tick.burnedDays, taskD = tick.taskDays;

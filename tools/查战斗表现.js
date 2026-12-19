@@ -20,9 +20,9 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 const P = {
-  mob: [path.join(ROOT, 'runtime', '历练点怪物表.json'), path.join(ROOT, '历练点怪物表.json')],
-  show: [path.join(ROOT, 'runtime', '怪物战斗表现.json'), path.join(ROOT, '怪物战斗表现.json')],
-  engine: [path.join(ROOT, 'runtime', 'engine.js'), path.join(ROOT, 'engine.js')],
+  mob: [path.join(ROOT, '历练点怪物表.json'), path.join(ROOT, 'runtime', '历练点怪物表.json')],
+  show: [path.join(ROOT, '怪物战斗表现.json'), path.join(ROOT, 'runtime', '怪物战斗表现.json')],
+  engine: [path.join(ROOT, 'engine.js'), path.join(ROOT, 'runtime', 'engine.js')],
   white: path.join(ROOT, '契约', '已知缺口_战斗表现.json')
 };
 const pick = arr => arr.find(p => fs.existsSync(p)) || null;

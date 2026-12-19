@@ -1,10 +1,10 @@
 {
   "v": 1,
-  "note": "D 档 / 6b 内置 assets 确定性规则基线；v0.2.0 起把 UI 主资源（client.html / 185 格雪碧图 / BUILD_ID）一并纳入，主防线仍是 APK 签名指纹，热更文件另由 RSA 链保证",
+  "note": "D 档 / 6b 内置 assets 确定性规则基线；v0.2.0 起把 UI 主资源（client.html / 185 格雪碧图 / BUILD_ID）一并纳入，主防线仍是 APK 签名指纹，热更文件另由 RSA 链保证 | v0.5.59 岸线点位与树层前端回灌，client.html 已重算 | v0.6.1 增量：A+ 开关接上 / 空窍页签 / 树水域排除 / 桥相接，client.html 已重算 | v0.6.4 升仙三气小游戏+流派境界系统：client.html/BUILD_ID 版本戳升 v0.6.4，新增外置参数表 v1.0.1 纳入校验",
   "files": [
     {
       "path": "engine.js",
-      "sha256": "b1ffc97feff18b9bee5f334c8f2b28d9449ea167a8cc5d306f8abdf503eff0b7"
+      "sha256": "1786f31e351ab5933bcdceeef94584a1cba20a077b6013309f14ccde769bd9fa"
     },
     {
       "path": "自创蛊_算法.js",
@@ -12,7 +12,7 @@
     },
     {
       "path": "client.html",
-      "sha256": "4bf525e0ac2decb543264b3eb979e5657b6ed307fd253b7df9f1ae10177d9ba9"
+      "sha256": "adc270bc9a3dbbdb2a12dfacdf7252c8800bc2050439abf2e07bc8712a3792ff"
     },
     {
       "path": "qm_tiles_pixel.png",
@@ -20,7 +20,11 @@
     },
     {
       "path": "BUILD_ID.json",
-      "sha256": "abe37cda22d9aeda80ed290988ab192cf53e2f296a7e9a2a930fe2a9e8e859ea"
+      "sha256": "58ac2f0fce3c6bba4d813a88a234d0d22f5694208b74a809d4e64b4584e95d87"
+    },
+    {
+      "path": "升仙与流派_参数表.json",
+      "sha256": "5a3508005f501bf1c04471a32c5459047a4ea0358e99c3eaebbdc58e8629e443"
     }
   ]
 }

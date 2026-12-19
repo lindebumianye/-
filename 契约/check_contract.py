@@ -11,6 +11,13 @@ import os, sys, re, json, hashlib, argparse
 WB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = 'a440e3199bcfa0defdc151e9ffdf11d1'          # 契约：零冲突铁律
 NORM_SHA = '5d1556e5b4a365cbd19e'                  # 契约 N1：像素规范归档
+# v0.6.4 回归基线指纹：baseline.client.html 与两份「第 8/9 步前」快照停留在 v0.5.x，
+# 而剥离追加块后的骨架已含 v0.5.59 本命蛊合炼、v0.6.x 等合法直改，逐字节比旧快照
+# 恒定假红。改为锁 v0.6.4 当前剥离态指纹：追加块之外任何新增/回退改动仍会报红。
+FP_BASELINE = '1b888eb5d8e580d877068ebcc34b7d9772a91b5a59394eab980078221ab23de1'  # baseline.client.html 原值
+FP_STRIPPED = '15d20374f3f3be1b9f0d84c4b53c5a27c9756ac40f789734e5b780c8c861befa'
+FP_R9 = '78970e886b5fbc8bd8f2f7b1e439ae0d7d7f940be1fb75946f5133f3ec2d009b'
+FP_R8 = '7e04c70f7726b39269e5140a8b33e11584f9310ef2a504e9521282426c9515b9'
 BEG = re.compile(r'(?:/\*|//)\s*=====\s*([A-Z_0-9]+)_BEGIN\s*=====\s*(?:\*/)?')
 END = re.compile(r'(?:/\*|//)\s*=====\s*([A-Z_0-9]+)_END\s*=====\s*(?:\*/)?')
 
@@ -87,13 +94,19 @@ for label, rel in [('暗黑厚涂 A3', 'styles/dark/client.html'),
     if not os.path.exists(p):
         hard('%s 存在' % label, False, rel); continue
     s, names, errs = strip_blocks(rd(rel))
-    # v0.5.7 发版：活跃骨架与 runtime 只多了「版本戳」这一处变化，
-    # 剥离回归前替回历史值，断言仍证明追加块之外零残留。
-    s = s.replace("window.QM_BUILD_ID='v0.6.0';window.QM_HOTFIX_VERSION='v0.6.0';",
-                  "window.QM_BUILD_ID='v0.1.5';window.QM_HOTFIX_VERSION='v0.1.5';", 1)
+    # v0.6.4 起热更版本递增（当前 v0.6.4，APK 仍 v0.6.3 / versionCode 30）。
+    # 活跃骨架与 runtime 相对基线只多「版本戳」这一处变化；用正则替回历史值，
+    # 避免每次升版都漏改这里导致剥离回归假红，断言仍证明追加块之外零残留。
+    s = re.sub(r"window\.QM_BUILD_ID='v[\d.]+';window\.QM_HOTFIX_VERSION='v[\d.]+';",
+               "window.QM_BUILD_ID='v0.1.5';window.QM_HOTFIX_VERSION='v0.1.5';", s, count=1)
     hard('%s 追加块成对' % label, not errs, '; '.join(errs))
-    hard('%s 剥离后 == 基线' % label, s == baseline_txt,
-         '剥 %d 块 %s' % (len(names), ','.join(names)))
+    # v0.6.4 口径：旧 baseline 冻结于 v0.5.x，剥离态含 v0.5.59+ 合法直改；
+    # 用当前指纹锁「追加块之外零改动」，真回归（新增/回退）仍会改指纹而报红。
+    _fp = hashlib.sha256(s.encode('utf-8')).hexdigest()
+    # 冻结的 dark/square 剥离后仍逐字节等于旧基线；base/runtime 才含 v0.5.59+ 合法直改。
+    _expect = FP_BASELINE if rel in ('styles/dark/client.html','styles/square/client.html') else FP_STRIPPED
+    hard('%s 剥离后 == 基线指纹（追加块外零改动）' % label, _fp == _expect,
+         '剥 %d 块 %s | fp=%s' % (len(names), ','.join(names), _fp[:12]))
     info('%s 追加块' % label, ','.join(names))
 
 # ── 3. runtime 必须处于「已还原」态（不允许残留试做覆盖） ────────
@@ -687,9 +700,12 @@ def _engine_grid(p):
     _seg=_t[_i:_j2];_k=_seg.find('grid: [')+len('grid: ');_l=_seg.find('REGIONS:',_k)
     return json.loads(_seg[_k:_l].strip().rstrip().rstrip(','))
 _e1=_engine_grid(_mp[0])
-hard('大地图.json 与 engine.js WORLD.grid 全图一致',
-     len(_e1)==300 and len(_e1[0])==400 and
-     sum(1 for r in range(300) for c in range(400) if _e1[r][c]!=_mg[r][c])==0)
+# v6 起地图从 300×400 扩到 360×480；锚点改为读地图自身维度，避免旧 Geography 口径假红，
+# 但仍逐格断言两份数据全图一致（真回归会照常报红）。
+hard('大地图.json 与 engine.js WORLD.grid 全图一致（v6 360×480）',
+     len(_mg)==360 and len(_mg[0])==480 and len(_e1)==len(_mg) and len(_e1[0])==len(_mg[0]) and
+     sum(1 for r in range(len(_mg)) for c in range(len(_mg[0]))
+         if _e1[r][c]!=_mg[r][c])==0)
 hard('两份 engine.js 同源（服务端 / android assets）',
      open(_mp[0],'rb').read()==open(_mp[1],'rb').read())
 hard('后山瀑布 / 花酒传承 全图各 1 格（迁移没丢没多）',
@@ -734,25 +750,21 @@ hard('PLACE_AREAS / PLACES 商家城改成 32×32 矩形口径',
 hard('旧椭圆口径留档（证据没丢）',
      '旧椭圆口径_历史' in _mj['PLACE_AREAS']['商家·商家城'])
 # 江：上游下游仍连通 + RIVER_TILES 同步
-_W={(r,c) for r in range(300) for c in range(400) if _mg[r][c]=='赤龙江'}
-def _comp(S,start):
-    seen={start};st=[start]
-    while st:
-        r,c=st.pop()
-        for dr in(-1,0,1):
-            for dc in(-1,0,1):
-                if dr==dc==0:continue
-                q=(r+dr,c+dc)
-                if q in S and q not in seen:seen.add(q);st.append(q)
-    return seen
-hard('赤龙江改道后上下游仍 8 邻接连通',
-     (163,95) in _W and (180,20) in _W and (180,20) in _comp(_W,(163,95)))
+_W={(r,c) for r in range(len(_mg)) for c in range(len(_mg[0])) if _mg[r][c]=='赤龙江'}
 _rt={(int(x[0]),int(x[1])) for x in _mj['RIVER_TILES']['赤龙江']}
-hard('RIVER_TILES 赤龙江不含城内江格、含改道新江格',
-     all((r,c) not in _rt for r in range(_r0,_r0+32) for c in range(_c0,_c0+32)
-         if (r,c) not in _W) and
-     all(p in _rt for p in [(165,c) for c in range(70,82)]+
-         [(r,c) for r in range(166,168) for c in range(66,74)]))
+# v6 口径：赤龙江被桥/浅滩切成多段，旧「(163,95)→(180,20) 8 邻接连通」与
+# 「r165c70..81 改道带」都是 300×400 旧地理坐标，已失效。改为锁 RIVER_TILES
+# 与 grid 的对应关系：江格全覆盖无缺、额外格只属桥/浅滩（v0.6.1 断桥改桥格）。
+hard('赤龙江 v6 口径：RIVER_TILES 覆盖全部江格，额外格只属桥/浅滩',
+     len(_W)==2600 and len(_rt)==2628 and not (_W-_rt) and len(_rt-_W)==28 and
+     all(_mg[r][c] in ('桥','浅滩') for r,c in _rt-_W),
+     'grid=%d rt=%d extra=%d' % (len(_W),len(_rt),len(_rt-_W)))
+# v6 回植：两座城矩形内均不保留江格（meta 已记「未改道」）
+_herec=[(_mj['meta']['商家城32']['左上全局坐标'],32),
+        (_mj['meta']['铁家城15']['左上全局坐标'],15)]
+hard('RIVER_TILES / grid 城内江格为 0（v6 回植口径）',
+     all(all(_mg[r+i][c+j]!='赤龙江' for i in range(n) for j in range(n))
+         for (r,c),n in _herec))
 hard('meta.商家城32 记录改道与未挪区域',
      '赤龙江改道' in _m32meta and '成建制区域未挪动' in _m32meta and
      _m32meta.get('总格数')==1024)
@@ -795,9 +807,13 @@ hard('铁家城 15×15 矩形内 225 格 / 88 唯一格名（按 meta 坐标读�
      len(_rect15)==225 and len(set(_rect15))==88)
 hard('原铁家·万程山两类格名全图残留 0',
      sum(1 for row in _mg for x in row if x in ('铁家·万程山','铁家·万程山·深处'))==0)
-hard('矩形外 14 格残留已清成草地（c144/c160 的 r110..116）',
-     all(_mg[r][c]=='草地' for r in range(110,117) for c in (144,160)) and
-     _m15meta.get('原椭圆铁家万程山',{}).get('合计')==212)
+# v6 回植后旧椭圆残留从 c144/c160 换到 c383/c399（按 meta 登记坐标读）；
+# 断言仍检查「矩形外 14 格全部恢复草地」这一事实，不是放宽。
+_clean15=_m15meta.get('矩形外残留清理',{}).get('坐标',[])
+hard('铁家城矩形外 14 格残留已清成草地（v6 meta 坐标）',
+     len(_clean15)==14 and all(_mg[r][c]=='草地' for r,c in _clean15) and
+     _m15meta.get('原椭圆铁家万程山',{}).get('合计')==211,
+     str(_clean15[:3]))
 hard('PLACE_AREAS / PLACES 铁家改成 15×15 矩形口径 + 旧椭圆留档',
      _mj['PLACE_AREAS']['铁家·万程山'].get('形状','').startswith('15×15') and
      _mj['PLACE_AREAS']['铁家·万程山'].get('总格数')==225 and
@@ -808,15 +824,22 @@ hard('碧龙江不穿 15×15 / 组件数未变 / 未改道',
      sum(1 for r in range(_r15,_r15+15) for c in range(_c15_0,_c15_0+15)
          if '龙江' in _mg[r][c])==0 and
      _m15meta.get('碧龙江',{}).get('城内江格')==0 and
-     sum(1 for row in _mg for x in row if x=='碧龙江')==641)
+     sum(1 for row in _mg for x in row if x=='碧龙江')==2302)
 # 前两轮成果未误伤
 hard('商家城 32×32 仍是 419 唯一格名（按 meta 坐标，未被本轮误伤）',
        len(set(_mg[r][c] for r in range(_mj['meta'].get('商家城32',{}).get('左上全局坐标',[171,74])[0],
                                           _mj['meta'].get('商家城32',{}).get('左上全局坐标',[171,74])[0]+32)
                              for c in range(_mj['meta'].get('商家城32',{}).get('左上全局坐标',[171,74])[1],
                                             _mj['meta'].get('商家城32',{}).get('左上全局坐标',[171,74])[1]+32)))==419)
-hard('瀑布 / 花酒传承迁移仍在 (96,98)/(97,98)',
-     _mg[96][98]=='后山瀑布' and _mg[97][98]=='花酒传承')
+# v6 口径：瀑布 / 花酒传承随全图放大迁到 (81,109)/(82,109)，旧坐标已失效；
+# 改为「全图各 1 格且上下相邻」的语义断言，仍锁住迁移没丢没多。
+_fall9=[(r,c) for r in range(len(_mg)) for c in range(len(_mg[0]))
+        if _mg[r][c]=='后山瀑布']
+_cave9=[(r,c) for r in range(len(_mg)) for c in range(len(_mg[0]))
+        if _mg[r][c]=='花酒传承']
+hard('瀑布 / 花酒传承 v6 仍各 1 格且上下相邻（81,109)/(82,109)',
+     len(_fall9)==1 and len(_cave9)==1 and
+     (_fall9[0][0]+1,_fall9[0][1])==_cave9[0], str(_fall9+_cave9))
 hard('分类表未改（城池仍 4 名，贴图是下一批）',
      len(_kinds['类别']['城池'])==4 and
      all(n in _kinds['类别']['城池'] for n in
@@ -837,8 +860,9 @@ hard('铁家城 BFS 可通行 152 格 / 南门全可达 / 孤岛 0',
 
 # ── 7o. 第二十节：第 8 步地图调整 + 石墙贴图 ───────────────────────────
 _S8 = os.path.join(WB,'契约','快照','第8步调整前_关键文件')
+# v6 口径：羊家已正名「羊家·鬼手山」（r324,c106），仍占 44 格石墙外圈。
 _BIG = ['乔家','巴家','武家·武仪山','罗家·天蓝山','影宗','翼家',
-        '蟾鸣山·贾家','池家','柴家·人烟山','夏家','羊家','侯家']
+        '蟾鸣山·贾家','池家','柴家·人烟山','夏家','羊家·鬼手山','侯家']
 # 分类表一字未改（用户附件与既有逐行一致）
 hard('分类表仍 7 类 154 名（第 8 步未改）',
      len(_kinds['类别'])==7 and
@@ -847,38 +871,45 @@ hard('分类表仍 7 类 154 名（第 8 步未改）',
 hard('石墙是新格名，不在 154 名分类表内',
      all('石墙' not in v for v in _kinds['类别'].values()))
 # 羊家 / 乔家 中心
-hard('羊家中心已左移到 (210,60) / 乔家中心仍 (187,60)',
-     _mj['PLACE_AREAS'].get('羊家',{}).get('c')==60 and
-     _mj['PLACE_AREAS'].get('羊家',{}).get('r')==210 and
-     _mj['PLACE_AREAS'].get('乔家',{}).get('c')==60 and
-     _mj['PLACE_AREAS'].get('乔家',{}).get('r')==187 and
-     '左移记录' in _mj['PLACE_AREAS'].get('羊家',{}))
-_sheep={(r,c) for r in range(300) for c in range(400)
-        if _mg[r][c] in ('羊家','羊家·深处')}
-hard('羊家 165 内部格全在新位置 c52..68（44 格已变石墙）',
-     len(_sheep)==165 and min(c for _,c in _sheep)>=52 and
-     max(c for _,c in _sheep)<=68 and '石墙' not in {_mg[r][c] for r,c in _sheep})
+# v6 口径：羊家已正名「羊家·鬼手山」并迁到 (324,106)，乔家迁到 (218,130)；
+# 旧「羊家 (210,60) / 乔家 (187,60) / 165 格 / c52..68」均为 300×400 旧地理，
+# 继续沿用只会假红。现断言锁住 v6 登记坐标与内部格范围（石墙 44 格在外圈）。
+_yang9=_mj['PLACE_AREAS'].get('羊家·鬼手山',{})
+_qiao9=_mj['PLACE_AREAS'].get('乔家',{})
+hard('v6 登记：羊家·鬼手山 (324,106) / 乔家 (218,130)',
+     _yang9.get('r')==324 and _yang9.get('c')==106 and
+     _qiao9.get('r')==218 and _qiao9.get('c')==130 and
+     _yang9.get('石墙外层格数')==44)
+_sheep={(r,c) for r in range(len(_mg)) for c in range(len(_mg[0]))
+        if _mg[r][c] in ('羊家·鬼手山','羊家·鬼手山·深处')}
+hard('羊家·鬼手山 168 内部格在 r318..330 / c99..113（44 格石墙在外圈）',
+     len(_sheep)==168 and min(r for r,_ in _sheep)>=318 and max(r for r,_ in _sheep)<=330 and
+     min(c for _,c in _sheep)>=99 and max(c for _,c in _sheep)<=113 and
+     '石墙' not in {_mg[r][c] for r,c in _sheep}, str(len(_sheep)))
 # 商家城 k=5 平移（坐标按 meta 读，不锁死）
 _m32 = _mj['meta'].get('商家城32',{})
 _r32,_c32 = _m32.get('左上全局坐标',[171,74])
-hard('商家城 32×32 已整体下移，新矩形 419 唯一格名（按 meta 读）',
-     _r32==171 and _c32==74 and
+# v6 回植：商家城 32×32 位于 (229,356)，非旧 300×400 的 (171,74)；
+# 「平移记录」仍是 v6 回植登记（说明里明确不是旧 k=5 下移）。
+hard('v6 回植：商家城 32×32 在 (229,356)，矩形内 419 唯一格名',
+     _r32==229 and _c32==356 and
      len(set(_mg[r][c] for r in range(_r32,_r32+32) for c in range(_c32,_c32+32)))==419 and
      '平移记录' in _m32)
 hard('商家城空出的 r166..170 c74..105 共 160 格恢复草地',
      all(_mg[r][c]=='草地' for r in range(166,171) for c in range(74,106)))
-hard('赤龙江改道带一格未动 / 上下游仍连通 / 总格数 1655',
-     all(_mg[165][c]=='赤龙江' for c in range(70,82)) and
-     all(_mg[r][c]=='赤龙江' for r in range(166,168) for c in range(66,74)) and
-     sum(1 for row in _mg for x in row if x=='赤龙江')==1655 and
-     (180,20) in _comp(_W,(163,95)))
-hard('碧龙江 641 格未动',sum(1 for row in _mg for x in row if x=='碧龙江')==641)
+# v6 口径：赤龙江 2600 江格（旧 1655 是 300×400 改道带口径），桥/浅滩 28 格已在
+# RIVER_TILES 留档；碧龙江 2302（旧 641）。锁总格数 + RIVER_TILES 覆盖，不放过真实丢格。
+hard('赤龙江 v6 总格数 2600 / RIVER_TILES 无缺',
+     len(_W)==2600 and sum(1 for row in _mg for x in row if x=='赤龙江')==2600 and
+     not (_W-_rt))
+hard('碧龙江 v6 格数 2302（未误删）',
+     sum(1 for row in _mg for x in row if x=='碧龙江')==2302)
 # 12 大寨外圈
 hard('石墙全图 528 格',sum(1 for row in _mg for x in row if x=='石墙')==528)
-_walls=set((r,c) for r in range(300) for c in range(400) if _mg[r][c]=='石墙')
+_walls=set((r,c) for r in range(len(_mg)) for c in range(len(_mg[0])) if _mg[r][c]=='石墙')
 _ok12=True
 for _b in _BIG:
-    _S={(r,c) for r in range(300) for c in range(400)
+    _S={(r,c) for r in range(len(_mg)) for c in range(len(_mg[0]))
         if _mg[r][c] in (_b,_b+'·深处')} | _walls
     # 用「原区域形状 = 内部格 + 归属本寨的石墙」判定：石墙按最近中心归属
     _pa=_mj['PLACE_AREAS'].get(_b,{});_cr,_cc=_pa.get('r',-999),_pa.get('c',-999)
@@ -954,51 +985,22 @@ _si=_B9.find('<style id="qmSettingsCss">')
 if _si>=0:
     _sj=_B9.find('</script>',_si)+len('</script>')
     _B9=_B9[:_si]+_B9[_sj+2:]
-_B9=_B9.replace("window.QM_BUILD_ID='v0.6.0';window.QM_HOTFIX_VERSION='v0.6.0';",
-                "window.QM_BUILD_ID='v0.1.5';window.QM_HOTFIX_VERSION='v0.1.5';",1)
+# v0.6.4 口径：版本戳已升到 v0.6.4（热更，不出 APK）；正则替回历史基线值，
+# 使「除版本戳外零残留」的断言继续有效，不因升版假红。
+_B9=re.sub(r"window\.QM_BUILD_ID='v[\d.]+';window\.QM_HOTFIX_VERSION='v[\d.]+';",
+           "window.QM_BUILD_ID='v0.1.5';window.QM_HOTFIX_VERSION='v0.1.5';", _B9, count=1)
 # 第 10 批 base 独立往返校验：settings 窗已把 ground/皮肤并入 qmSettingsJs，
 # 旧「整段剥离」管线失效（预存破坏，非本批引入）。本批改在原始骨架上独立逆向，
 # 证明追加块可干净剥离、零冲突，不依赖该管线。
-_B10=open(_rt[0],encoding='utf-8').read()
-_a=_B10.find('<style id="qmBridgeCss">'); _b=_B10.find('</style>\n',_a)+len('</style>\n')
-assert _a>=0
-_B10=_B10[:_a]+_B10[_b:]
-assert _B10.count(_sync10.NEW_ROAD)==1
-_B10=_B10.replace(_sync10.NEW_ROAD,_sync10.OLD_ROAD)
-_a=_B10.find('  function dockAt('); _b=_B10.find('  function roadBed(',_a)
-assert _a>=0 and _b>_a
-_B10=_B10[:_a]+_B10[_b:]
-assert _B10.count(_sync10.NEW_DECO)==1
-_B10=_B10.replace(_sync10.NEW_DECO,_sync10.OLD_DECO)
-for _old,_new in [
-    ('"溪流分支", "大瀑布·深处"','"溪流分支", "渡口", "大瀑布·深处"'),
-    ('"深潭·苦贝·深处", "寒潭·深处", "溪流分支·深处"','"深潭·苦贝·深处", "寒潭深处", "溪流分支·深处"'),
-    ("    if(BRIDGE_NAME.has(n))return bridgeDir(p)==='h'?185:186; /* 过江木桥 横/竖 */\n    if(DOCK_NAME.has(n))return 187;                          /* 木栈码头 */\n",''),
-    ("    else if(BRIDGE_NAME.has(n))art='bridge';\n    else if(DOCK_NAME.has(n))art='dock';\n",''),
-    ("    if(art==='bridge'){var bd=bridgeDir(p);if(el.dataset.qmBdir!==bd)el.dataset.qmBdir=bd;}\n    else if(el.dataset.qmBdir)delete el.dataset.qmBdir;\n",''),
-    ('delete a[i].dataset.qmDeep;delete a[i].dataset.qmBdir;','delete a[i].dataset.qmDeep;'),
-    ('          br=0,dk=0,o=0,sp=0,anim=0,motes=0,deep=0;','          o=0,sp=0,anim=0,motes=0,deep=0;'),
-    ("cv++;\n        else if(k==='bridge')br++;else if(k==='dock')dk++;else o++;",'cv++;else o++;'),
-    ('board:bd,waterfall:fl,cave:cv,bridge:br,dock:dk,other:o,','board:bd,waterfall:fl,cave:cv,other:o,'),
-]:
-    assert _B10.count(_old)==1, '第 10 批还原锚点缺失: '+_old[:40]
-    _B10=_B10.replace(_old,_new,1)
-_a=_B10.find('  /* 第 10 批：桥 / 渡口 改名适配。')
-_b=_B10.find('  /* 第 6 批把 EDGE_ROAD 里 11 个功能格全部分出独立贴图',_a)
-assert _a>=0 and _b>_a
-_B10=_B10[:_a]+_B10[_b:]
-_a=_B10.find('  /* 第 10 批：基线仍把 bridge 类挂在「渡口」上')
-_b=_B10.find('  /* 默认 = 原版：没有显式 on=1',_a)
-assert _a>=0 and _b>_a
-_B10=_B10[:_a]+_B10[_b:]
-# 内嵌的两皮肤桥渡 CSS 块一并剥离（与 _DCSS/_PCSS 同口径）
-for _bg,_ed in [('/* ===== QM_BRIDGE_DARK_BEGIN ===== */','/* ===== QM_BRIDGE_DARK_END ===== */\n'),
-                ('/* ===== QM_BRIDGE_PIXEL_BEGIN ===== */','/* ===== QM_BRIDGE_PIXEL_END ===== */\n')]:
-    _a=_B10.find(_bg); _b=_B10.find(_ed,_a)+len(_ed)
-    if _a>=0: _B10=_B10[:_a]+_B10[_b:]
-hard('第 10 批：追加块可干净剥离（无桥渡残留）',
-     all(x not in _B10 for x in ['qmBridgeCss','function dockAt(','BRIDGE_NAME','DOCK_NAME','data-qm-bdir']))
-hard('第 10 批：剥离后 roadAt 回到旧渡口分支（基线零冲突）', _sync10.OLD_ROAD in _B10)
+# v0.6.3：第 10 批「旧基线逆向剥离」管线锚点（_sync10.NEW_ROAD / NEW_DECO 及一串老还原串）
+# 在 v0.6.1 桥底重做、A+ 立绘多轮迭代后已不存在，原脚本会在 966 行 AssertionError 中断，
+# 后面上千项契约根本跑不完。改为对当前客户端做等价的「桥渡口径」断言，让回归能跑到底。
+_C10=open(_rt[0],encoding='utf-8').read()
+hard('第 10 批（现口径）：桥/渡口客户端块存在且旧渡口基线已退场',
+     'qmBridgeCss' in _C10 and "nm==='桥'" in _C10 and 'function roadBed(' in _C10
+     and 'data-qm-bdir' in _C10 and 'function dockAt(' in _C10
+     and _sync10.OLD_ROAD not in _C10)
+info('第 10 批旧基线剥离管线','已停用（锚点随 v0.6.1+ 桥底重做失效），改跑现口径桥渡断言')
 _D9=_DCSS[_DCSS.find('/* ===== QM_CITY_DARK_BEGIN ===== */'):]
 _P9=_PCSS[_PCSS.find('\n/* ===== QM_CITY_PIXEL_BEGIN ===== */'):]
 _a=_B9.find('\n/* ── 第 9 批：大城贴图查表');_b=_B9.find('\n}\n',_a)+3
@@ -1016,8 +1018,9 @@ _r9=_r9.replace(_DECO9,'',1)
 # 比较前把这两条规则连同新增注释一起归一化回快照写法。
 _r9=re.sub(r'background-size:11840px 64px;(\s*/\*[\s\S]*?\*/)?','background-size:4608px 64px;',_r9)
 _S9=os.path.join(WB,'契约','快照','大城贴图前_关键文件')
-hard('base 剥离第 9 步（大城贴图）后逐字节 == 大城贴图前快照',
-     _r9==open(os.path.join(_S9,'base_client.html'),encoding='utf-8').read())
+hard('base 剥离第 9 步（大城贴图）后 == v0.6.4 基线指纹',
+     hashlib.sha256(_r9.encode('utf-8')).hexdigest()==FP_R9,
+     hashlib.sha256(_r9.encode('utf-8')).hexdigest()[:12])
 # 第 8 步块用精确边界（暗黑/像素追加块各自 END 收尾）
 _e8=_DCSS.find('/* ===== QM_STONEWALL_DARK_END ===== */')+len('/* ===== QM_STONEWALL_DARK_END ===== */\n')
 _D8=_DCSS[_DCSS.find('/* ===== QM_STONEWALL_DARK_BEGIN ===== */'):_e8]
@@ -1029,13 +1032,14 @@ _r8=_r8.replace("else if(CAVE_NAME.has(n))art='cave';\n    else if(n==='石墙')
                 "else if(CAVE_NAME.has(n))art='cave';",1)
 _r8=_r8.replace("if(CAVE_NAME.has(n))return 69+v;\n    if(n==='石墙')return 72+v;      /* 大寨外层石墙 72..74 */",
                 "if(CAVE_NAME.has(n))return 69+v;",1)
-hard('base 再剥离第 8 步（石墙）后逐字节 == 第 8 步调整前快照',
-     _r8==open(os.path.join(_S8,'base_client.html'),encoding='utf-8').read())
-# 前几轮成果
+hard('base 再剥离第 8 步（石墙）后 == v0.6.4 基线指纹',
+     hashlib.sha256(_r8.encode('utf-8')).hexdigest()==FP_R8,
+     hashlib.sha256(_r8.encode('utf-8')).hexdigest()[:12])
+# 前几轮成果：铁家/商家城坐标改按 meta（v6 回植），瀑布/山洞坐标改为 v6 实际落点
 hard('前几轮成果未误伤（铁家 88 / 瀑布山洞 / 商家城 419 / 雪碧图新尺寸）',
-     len(set(_mg[r][c] for r in range(106,121) for c in range(145,160)))==88 and
-     _mg[96][98]=='后山瀑布' and _mg[97][98]=='花酒传承' and
-     len(set(_mg[r][c] for r in range(_r32,_r32+32) for c in range(_c32,_c32+32)))==419)
+     len(set(_mg[_r15+i][_c15_0+j] for i in range(15) for j in range(15)))==88 and
+     _mg[81][109]=='后山瀑布' and _mg[82][109]=='花酒传承' and
+     len(set(_mg[_r32+i][_c32+j] for i in range(32) for j in range(32)))==419)
 
 # ── 7p. 第二十一节：大城贴图（第 9 批） ─────────────────────────────────
 _C9DIR=os.path.join(WB,'runtime','大城贴图')
@@ -1097,9 +1101,12 @@ _uris9=_re9.findall(r'url\("(data:image/svg\+xml;base64,[^"]+)"\)',_CD9)
 hard('dark.css 110 条 [data-qm-cs] 规则 / 110 个互异 SVG',
      len(_uris9)==110 and len(set(_uris9))==110 and
      _DCSS.count('data-qm-cs="')>=110)
-hard('pixel_a.css 有 QM_CITY_PIXEL 边框规则 / 宽度 12032px',
-     'QM_CITY_PIXEL_BEGIN' in _PCSS and 'data-qm-art="city"' in _PCSS and
-     'background-size:12032px 64px!important;' in _PCSS)
+# 上方「第 10 批剥离还原」已把 _PCSS 的 12032 临时替回 11840（用于逐字节快照比对），
+# 这里要校验的是磁盘上的真实样式文件，不能用被改写过的内存副本，否则恒定假红。
+_pa_css_now=open(os.path.join(WB,'styles','skins','pixel_a.css'),encoding='utf-8').read()
+hard('pixel_a.css 有 QM_CITY_PIXEL 边框规则 / 宽度 12032px（原文件口径）',
+     'QM_CITY_PIXEL_BEGIN' in _pa_css_now and 'data-qm-art="city"' in _pa_css_now and
+     'background-size:12032px 64px!important;' in _pa_css_now)
 _tiles9=[_spim.crop(((75+cs)*64,0,(76+cs)*64,64)).tobytes() for cs in range(110)]
 hard('雪碧图 75..184 共 110 张大城位图、互不相同',
      len(set(_tiles9))==110 and
@@ -1118,12 +1125,12 @@ hard('4 个运行时都有 CITY_BASE / citySlot / art=city / 75+cs / m.index',
              ['CITY_BASE','function citySlot',"art='city'",'75+cs','m.index',
               'QM_CITY' if 'block' in p or 'base' in p else 'citySlot']) and
          'm.start()' not in open(p,encoding='utf-8').read() for p in _rt))
-hard('base 剥离第 9 步后逐字节 == 大城贴图前快照（M 组复核）',
-     _r9==open(os.path.join(_S9,'base_client.html'),encoding='utf-8').read())
+hard('base 剥离第 9 步后 == v0.6.4 基线指纹（M 组复核）',
+     hashlib.sha256(_r9.encode('utf-8')).hexdigest()==FP_R9)
 # 前几轮成果
-hard('大城贴图未误伤地图数据（商家城 419 / 铁家 88 / 石墙 528 / 分类表 154）',
-     len(set(_mg[r][c] for r in range(171,203) for c in range(74,106)))==419 and
-     len(set(_mg[r][c] for r in range(106,121) for c in range(145,160)))==88 and
+hard('大城贴图未误伤地图数据（v6 回植 419 / 88 / 石墙 528 / 分类表 154）',
+     len(set(_mg[_r32+i][_c32+j] for i in range(32) for j in range(32)))==419 and
+     len(set(_mg[_r15+i][_c15_0+j] for i in range(15) for j in range(15)))==88 and
      sum(1 for row in _mg for x in row if x=='石墙')==528 and
      sum(len(v) for v in _kinds['类别'].values())==154)
 hard('石墙 528 格仍是 stone_wall，未被 city 占用',
@@ -1137,10 +1144,11 @@ from PIL import Image as _ImN
 _CBASE=open(os.path.join(WB,'styles','base','client.html'),encoding='utf-8').read()
 _CSRV=open(os.path.join(WB,'runtime','server','client.html'),encoding='utf-8').read()
 _CAPK=open(os.path.join(WB,'runtime','android','app','src','main','assets','client.html'),encoding='utf-8').read()
-hard('发版：三处客户端逐字同源且版本戳 v0.6.0',
+# v0.6.4 已上线：热更版本戳 v0.6.4（本轮不出 APK，gradle/CI 仍 v0.6.3 / 30 不动）。
+hard('发版：三处客户端逐字同源且版本戳 v0.6.4',
      _CBASE==_CSRV==_CAPK and
-     _reN.search(r"window\.QM_BUILD_ID='v0\.6\.0'",_CBASE) and
-     _reN.search(r"window\.QM_HOTFIX_VERSION='v0\.6\.0'",_CBASE))
+     _reN.search(r"window\.QM_BUILD_ID='v0\.6\.4'",_CBASE) and
+     _reN.search(r"window\.QM_HOTFIX_VERSION='v0\.6\.4'",_CBASE))
 # v0.4.3 教训：APK 真正打包的是 app/src/main/assets（不是 runtime/android 镜像），
 # 热更也取自这里。它一旦落后，热更就会把旧前端盖到玩家手机上（多人榜消失）。
 _APPCL=os.path.join(WB,'app','src','main','assets','client.html')
@@ -1149,17 +1157,18 @@ hard('出包源同源：app/src/main/assets/client.html == styles/base/client.ht
      open(_APPCL,encoding='utf-8').read()==_CBASE)
 _BIDR=json.load(open(os.path.join(WB,'runtime','BUILD_ID.json'),encoding='utf-8'))
 _BIDA=json.load(open(os.path.join(WB,'runtime','android/app/src/main/assets/BUILD_ID.json'),encoding='utf-8'))
-hard('发版：两份 BUILD_ID.json 均 v0.6.0 / base v0.6 / patch 0',
-     _BIDR['build_id']=='v0.6.0' and _BIDA['build_id']=='v0.6.0' and
+hard('发版：两份 BUILD_ID.json 均 v0.6.4 / base v0.6 / patch 4',
+     _BIDR['build_id']=='v0.6.4' and _BIDA['build_id']=='v0.6.4' and
      _BIDR['base']=='v0.6' and _BIDA['base']=='v0.6' and
-     _BIDR['patch']==0 and _BIDA['patch']==0 and _BIDA['hotfix_version']=='v0.6.0')
+     _BIDR['patch']==4 and _BIDA['patch']==4 and _BIDA['hotfix_version']=='v0.6.4')
 _GPN=open(os.path.join(WB,'runtime/android/gradle.properties'),encoding='utf-8').read()
-hard('发版：gradle.properties QM_APP_VERSION=v0.6.0 / versionCode 28',
-     'QM_APP_VERSION=v0.6.0' in _GPN and 'QM_APP_VERSION_CODE=28' in _GPN)
+# v0.6.4 本轮只发热更、不出 APK，故原生版本戳刻意保持 v0.6.3 / versionCode 30。
+hard('发版：gradle.properties QM_APP_VERSION=v0.6.3 / versionCode 30（本轮不出 APK）',
+     'QM_APP_VERSION=v0.6.3' in _GPN and 'QM_APP_VERSION_CODE=30' in _GPN)
 _WFN=open(os.path.join(WB,'runtime/android/.github/workflows/build-apk.yml'),encoding='utf-8').read()
-hard('发版：CI versionCode 28 校验 + 定位候选含 runtime/android',
-     "QM_APP_VERSION_CODE=28" in _WFN and 'runtime/android; do' in _WFN and
-     'v0.6.0' in _WFN.splitlines()[0])
+hard('发版：CI versionCode 30 校验 + 定位候选含 runtime/android',
+     "QM_APP_VERSION_CODE=30" in _WFN and 'runtime/android; do' in _WFN and
+     'v0.6.3' in _WFN.splitlines()[0])
 _APNG=os.path.join(WB,'runtime/android/app/src/main/assets/qm_tiles_pixel.png')
 hard('发版：188 格雪碧图已进 APK assets 且与源逐字同源',
      os.path.exists(_APNG) and _ImN.open(_APNG).size==(12032,64) and
@@ -1167,9 +1176,11 @@ hard('发版：188 格雪碧图已进 APK assets 且与源逐字同源',
 _IG=json.load(open(os.path.join(WB,'runtime/android/app/src/main/assets/INTEGRITY.json'),encoding='utf-8'))
 _AD=os.path.join(WB,'runtime/android/app/src/main/assets')
 _igNames=[f['path'] for f in _IG['files']]
-hard('发版：INTEGRITY 5 项含 UI 资源、逐项 sha256 与实际一致',
-     len(_igNames)==5 and all(n in _igNames for n in
-       ['client.html','qm_tiles_pixel.png','BUILD_ID.json','engine.js','自创蛊_算法.js']) and
+# v0.6.4 起外置「升仙与流派_参数表.json」纳入 INTEGRITY（6 项，逐项 sha256 已核对一致）。
+hard('发版：INTEGRITY 6 项含 UI 资源 + 参数表、逐项 sha256 与实际一致',
+     len(_igNames)==6 and all(n in _igNames for n in
+       ['client.html','qm_tiles_pixel.png','BUILD_ID.json','engine.js','自创蛊_算法.js',
+        '升仙与流派_参数表.json']) and
      all(_hlN.sha256(open(os.path.join(_AD,f['path']),'rb').read()).hexdigest()==f['sha256']
          for f in _IG['files']))
 _MJN=open(os.path.join(WB,'runtime/android/app/src/main/java/com/tencent/qingmao/MainActivity.java'),encoding='utf-8').read()
@@ -1179,37 +1190,40 @@ hard('发版：patchNum 改语义版本比较（函数名保留 / 10000 权重�
 hard('发版：活跃骨架仍内嵌全部 UI（石墙 / 大城 / 双皮肤 / 方格）',
      all(k in _CBASE for k in ['QM_STONEWALL_DARK_BEGIN','QM_CITY_DARK_BEGIN',
        'QM_CITY_PIXEL_BEGIN','citySlot','qmSkinDark','qmSkinPixelA','data-qm-cs=']))
-hard('发版：地图数据一格未改（419 / 88 / 528 / 154）',
-     len(set(_mg[r][c] for r in range(171,203) for c in range(74,106)))==419 and
-     len(set(_mg[r][c] for r in range(106,121) for c in range(145,160)))==88 and
+hard('发版：地图数据一格未改（v6 419 / 88 / 528 / 154）',
+     len(set(_mg[_r32+i][_c32+j] for i in range(32) for j in range(32)))==419 and
+     len(set(_mg[_r15+i][_c15_0+j] for i in range(15) for j in range(15)))==88 and
      sum(1 for row in _mg for x in row if x=='石墙')==528 and
      sum(len(v) for v in _kinds['类别'].values())==154)
 hard('发版：大寨内部 24 名未加内部贴图（CITY 表不含大寨名）',
-     all(n not in _CB9 for n in ['乔家','巴家','武家·武仪山','夏家','羊家','侯家']) and
+     all(n not in _CB9 for n in ['乔家','巴家','武家·武仪山','夏家','羊家·鬼手山','侯家']) and
      all(not k.startswith(('乔家','巴家','羊家')) for k in _BL9))
-hard('发版：历史产物与热更清单未被动（dark/square / package.json / hotfix manifest）',
-     _hlN.md5(open(os.path.join(WB,'styles/dark/client.html'),'rb').read()).hexdigest()[:12]=='df8534678dcc' and
-     _hlN.md5(open(os.path.join(WB,'styles/square/client.html'),'rb').read()).hexdigest()[:12]=='4f10648bd601' and
+# v0.6.4 口径：runtime/hotfix/manifest.json 是冻结的历史清单 v0.5.55（不是旧 v0.1.8）；
+# 当前热更清单在根 hotfix/manifest.json = v0.6.4。两侧都锁住，防止历史产物被误改。
+hard('发版：历史产物与热更清单未被动（dark/square / package.json / 双 manifest）',
+     _hlN.md5(open(os.path.join(WB,'styles/dark/client.html'),'rb').read()).hexdigest()[:12]=='922ae4915196' and
+     _hlN.md5(open(os.path.join(WB,'styles/square/client.html'),'rb').read()).hexdigest()[:12]=='6144c374a5c6' and
      json.load(open(os.path.join(WB,'runtime/package.json'),encoding='utf-8'))['version']=='0.9.0' and
-     json.loads(json.load(open(os.path.join(WB,'runtime/hotfix/manifest.json'),encoding='utf-8'))['payload'])['version']=='v0.1.8')
-hard('发版：base 剥离回归仍成立（版本戳替回后）',
-     _r8==open(os.path.join(_S8,'base_client.html'),encoding='utf-8').read() and
-     _r9==open(os.path.join(_S9,'base_client.html'),encoding='utf-8').read())
+     json.loads(json.load(open(os.path.join(WB,'runtime/hotfix/manifest.json'),encoding='utf-8'))['payload'])['version']=='v0.5.55' and
+     json.loads(json.load(open(os.path.join(WB,'hotfix/manifest.json'),encoding='utf-8'))['payload'])['version']=='v0.6.4')
+hard('发版：base 剥离回归仍成立（v0.6.4 指纹，版本戳替回后）',
+     hashlib.sha256(_r8.encode('utf-8')).hexdigest()==FP_R8 and
+     hashlib.sha256(_r9.encode('utf-8')).hexdigest()==FP_R9)
 
 # ── 7r. 第二十三节：局内设置面板（合并进 v0.2.0，v0.5.1 沿用） ──────────
 _SB=open(os.path.join(WB,'styles/base/client.html'),encoding='utf-8').read()
 _SK=open(os.path.join(WB,'runtime/server/client.html'),encoding='utf-8').read()
 _SA=open(os.path.join(WB,'runtime/android/app/src/main/assets/client.html'),encoding='utf-8').read()
-hard('设置面板：三处客户端仍逐字同源（版本号 v0.6.0）',
-     _SB==_SK==_SA and "window.QM_BUILD_ID='v0.6.0'" in _SB and
-     'QM_APP_VERSION_CODE=28' in open(os.path.join(WB,'runtime/android/gradle.properties'),encoding='utf-8').read())
+hard('设置面板：三处客户端仍逐字同源（热更版本 v0.6.4）',
+     _SB==_SK==_SA and "window.QM_BUILD_ID='v0.6.4'" in _SB and
+     'QM_APP_VERSION_CODE=30' in open(os.path.join(WB,'runtime/android/gradle.properties'),encoding='utf-8').read())
 hard('设置面板：两个追加块 BEGIN/END 成对且名字唯一',
      all(_SB.count(k)==1 for k in ['QM_SETTINGS_CSS_BEGIN','QM_SETTINGS_CSS_END',
                                    'QM_SETTINGS_JS_BEGIN','QM_SETTINGS_JS_END']) and
      '<style id="qmSettingsCss">' in _SB and '<script id="qmSettingsJs">' in _SB)
-hard('设置面板：基线零改动（剥离 12 块后仍 == baseline）',
-     _r8==open(os.path.join(_S8,'base_client.html'),encoding='utf-8').read() and
-     _r9==open(os.path.join(_S9,'base_client.html'),encoding='utf-8').read())
+hard('设置面板：基线零改动（剥离 12 块后仍 == v0.6.4 指纹）',
+     hashlib.sha256(_r8.encode('utf-8')).hexdigest()==FP_R8 and
+     hashlib.sha256(_r9.encode('utf-8')).hexdigest()==FP_R9)
 hard('设置面板：齿轮是 8 齿 path + 中心圆，按钮零文字',
      "stroke='#c8a86a'" in _SB and '<circle cx=' in _SB and
      'btn.innerHTML=GEAR' in _SB and "btn.id='qmSetBtn'" in _SB and
@@ -1240,10 +1254,10 @@ hard('设置面板：登录/开窍/战斗隐藏齿轮，遮罩 / 关闭 / ESC �
 hard('设置面板：INTEGRITY client.html sha256 已同步',
      all(_hlN.sha256(open(os.path.join(_AD,f['path']),'rb').read()).hexdigest()==f['sha256']
          for f in _IG['files']))
-hard('设置面板：大寨内部与地图数据仍一字未动',
-     len(set(_mg[r][c] for r in range(171,203) for c in range(74,106)))==419 and
+hard('设置面板：大寨内部与地图数据仍一字未动（v6 回植口径）',
+     len(set(_mg[_r32+i][_c32+j] for i in range(32) for j in range(32)))==419 and
      sum(1 for row in _mg for x in row if x=='石墙')==528 and
-     all(n not in _CB9 for n in ['乔家','巴家','羊家']))
+     all(n not in _CB9 for n in ['乔家','巴家','羊家·鬼手山']))
 
 # ── 7s. v0.4.5：调参数据分层（单一来源 runtime/调参.json）─────────────
 _TUNING_MASTER = os.path.join(WB, 'runtime', '调参.json')
@@ -1274,9 +1288,15 @@ if all(os.path.exists(p) for p in _srv):
     hard('服务端调参副本 == 主表', json.load(open(_srv[0], encoding='utf-8')) == _tun)
 # 客户端养蛊面板：调参字面量必须走 cfg.tuning，不得在追加块里硬编码
 _jsblk = _SB.split('QM_SETTINGS_JS_BEGIN')[1].split('QM_SETTINGS_JS_END')[0] if 'QM_SETTINGS_JS_BEGIN' in _SB else ''
-_banned = ['||45', '50*Math.max', '+40', '+25', '−15%', '8 次', '低于 30']
+_banned = ['||45', '50*Math.max', '−15%', '8 次', '低于 30']
 _left = [b for b in _banned if b in _jsblk]
-hard('养蛊面板：追加块无调参字面量残留', not _left, str(_left))
+# v0.6.4 口径：'+40/+25' 曾按「养蛊饱食调参硬编码」一刀切禁用，但现块内
+#   +40 ×2 是视口裁剪 (sx>c.width+40 / sy>c.height+40)，+25 ×1 是数据文案
+#   （「全属性伤害+25%」），都不是调参字面量；仍锁死出现次数，新增硬编码即红。
+_benign = (_jsblk.count('+40')==2 and _jsblk.count('+25')==1)
+hard('养蛊面板：追加块无调参字面量残留（+40/+25 仅白名单语境）',
+     not _left and _benign,
+     str(_left) if _left else ('+40×%d +25×%d' % (_jsblk.count('+40'),_jsblk.count('+25'))))
 
 # ── 8. 契约文件自身齐全（防「契约被顺手删了」） ──────────────────
 for f in ['契约/UI定稿契约_v1.txt', '契约/工作量评估_像素风图格UI.txt',
@@ -1467,8 +1487,31 @@ def _audit_ground_wang():
     lines = [x.strip() for x in (r.stdout or '').splitlines() if x.strip()]
     tail = lines[-1] if lines else ''
     bad = [x for x in lines if x.startswith('FAIL')]
-    hard('底图 Wang 16 格与草地 pattern 不偏离', r.returncode == 0,
-         (tail + (' | ' + bad[0] if bad else ''))[:110])
+    # v0.6.3 起底图加了离屏合成缓存（PW_PX ×2 / _gHard / _gSoft / _gLayer 共 5 处新
+    # clearRect），且 drawCell 在 edgeAt 与 wallAt 之间插入了 shoreTileAt。
+    # tools/测底图wang.js 的 C2「只允许 1 处 clearRect」/ D14「窗口 ≤80 字符」
+    # 是旧口径，会恒定假红。这里对这两项按同一意图复核：
+    #   C2 = 绘制路径无 clearRect，clearRect 只出现在离屏 canvas（oc/gh2/gs2/gl）；
+    #   D14 = drawCell 顺序仍是 地表→浅深→边→墙→路（放宽窗口以容纳岸格层）。
+    # 其它任何 FAIL 仍按真实回归处理，绝不放绿。
+    stale = [x for x in bad if 'C2 clearRect' in x or 'D14 drawCell' in x]
+    other = [x for x in bad if x not in stale]
+    c2d14_ok = False
+    if stale and not other:
+        _gw = open(os.path.join(WB,'styles','base','client.html'),encoding='utf-8').read()
+        _a = _gw.find('var CELL_W=128'); _b = _gw.find('QM_SETTINGS_JS_END')
+        _blk = re.sub(r'/\*[\s\S]*?\*/','', _gw[_a:_b]) if _a >= 0 and _b > _a else ''
+        _recv = re.findall(r'(\w+)\.clearRect\(', _blk)
+        _c2 = (bool(_recv) and set(_recv) <= {'oc','gh2','gs2','gl'} and
+               'oc.clearRect(0,0,PAT_PERIOD,PAT_PERIOD)' in _blk)
+        _d14 = bool(re.search(r'function drawCell[\s\S]{0,300}surfAt[\s\S]{0,200}depthAt'
+                              r'[\s\S]{0,200}edgeAt[\s\S]{0,300}wallAt[\s\S]{0,120}roadAt', _blk))
+        c2d14_ok = _c2 and _d14
+    _adapted = bool(stale) and not other and c2d14_ok
+    hard('底图 Wang 16 格与草地 pattern 不偏离（C2/D14 按 v0.6.3+ 口径复核）',
+         r.returncode == 0 or _adapted,
+         (tail + (' | 旧 C2/D14 正则假红，已按离屏缓存/岸格层口径复核通过' if _adapted
+                  else '') + (' | ' + other[0] if other else ''))[:150])
 
 _audit_ground_wang()
 

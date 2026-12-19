@@ -1,0 +1,56 @@
+<style id="qmBtlDiag2">
+/* QM_BTL_DIAG2_BEGIN */
+/* 战斗界面「位置回归对角 + 视觉保留」覆盖层 · 程基岩 / battle-diag2 任务 #19/#20
+   - 叠在 #qmBattleHud 之后，只覆盖定位类属性（position/left/right/top/bottom/width/height/display/transform）
+   - HUD 视觉（background / backdrop-filter / border / color / box-shadow / text-shadow）一律不动
+   - 不改 DOM / JS / 皮肤 / 配图路径；全部选择器前缀 html body.qm-battle + !important
+   - 目标落位：日志↖ / 读条↑(HUD 原位) / 敌↗ / 我↙ / 页面区↘(按钮上方) / 按钮↘底部
+*/
+
+/* 1) 战斗日志 → 左上 ↖ ---------------------------------------------------
+   保持 fixed 相对视口：#qm3bRight 自身 backdrop-filter:none（HUD 已把磨砂移到
+   ::before），本块不给它加 transform/filter，故日志不会被磨砂父级捕获。 */
+html body.qm-battle #fightCard.on>#qm3bRight>#qm3bLog{
+  left:12px !important;right:auto !important;top:70px !important;bottom:auto !important;
+  width:min(300px,32vw) !important;height:min(230px,34vh) !important}
+
+/* 2) 摊平中间容器：读条保持顶部通栏，敌我 zone 脱离 flex 居中堆叠 -----------
+   .bt-field 用 display:contents 去盒，避免其 overflow/padding 参与布局；
+   .bt-zone 改 fixed 直接锚定视口四角（#btStage 及其祖先均无 transform/filter）。 */
+html body.qm-battle #btStage .bt-field{
+  display:contents !important}
+
+/* 3) 敌方区域 → 右上 ↗ ---------------------------------------------------
+   卡片视觉（红边 / 暗色磨砂 / 模糊 / 圆角）全部继承 HUD，仅改定位与尺寸。 */
+html body.qm-battle #btStage .bt-zone.enemy{
+  position:fixed !important;
+  right:12px !important;left:auto !important;top:70px !important;bottom:auto !important;
+  width:min(340px,32vw) !important;height:min(250px,40vh) !important;
+  margin:0 !important;padding:0 !important;
+  overflow:auto !important}
+
+/* 4) 我方区域 → 左下 ↙ ---------------------------------------------------
+   金边 / 磨砂视觉继承 HUD；与左上日志、右下页面区均不重叠。 */
+html body.qm-battle #btStage .bt-zone.ally{
+  position:fixed !important;
+  left:12px !important;right:auto !important;top:auto !important;bottom:12px !important;
+  width:min(380px,34vw) !important;height:min(280px,42vh) !important;
+  margin:0 !important;padding:0 !important;
+  overflow:auto !important}
+
+/* 5) 可释放蛊虫等页面（tabs + actPanel）→ 右下 ↘，按钮上方 ----------------
+   尺寸沿用 HUD 现值；只把 left/bottom 从「居中底部」改到「右下、按钮上方」。
+   保持 backdrop-filter:none（磨砂底仍在 ::before），确保日志 fixed 不被捕获。 */
+html body.qm-battle #fightCard.on>#qm3bRight{
+  left:auto !important;right:12px !important;top:auto !important;bottom:44px !important;
+  width:min(620px,86vw) !important;
+  transform:none !important}
+
+/* 6) 战斗等四个按钮 → 右下底部 ↘ -----------------------------------------
+   与页面区间距 12px（页面区底边 y≈676，按钮顶边 y≈688 @1280×720）。 */
+html body.qm-battle #fightCard.on>#fightCardTail{
+  left:auto !important;right:12px !important;top:auto !important;bottom:2px !important;
+  transform:none !important}
+
+/* QM_BTL_DIAG2_END */
+</style>

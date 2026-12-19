@@ -2192,7 +2192,7 @@ window.ST = { open:open, update:update, close:close, isOpen:isOpen, version:'2x'
 </style>
 <script id="qmBuildJs">
 /* ===== 阶段3c：两端版本契约（只提示，不阻断游戏）===== */
-window.QM_BUILD_ID='v0.6.0';window.QM_HOTFIX_VERSION='v0.6.0';
+window.QM_BUILD_ID='v0.6.4';window.QM_HOTFIX_VERSION='v0.6.4';
 window.QM_BUILD_SEEN=false;
 function qmBuildBar(){var b=document.getElementById('qmBuildBar');
   if(!b){b=document.createElement('div');b.id='qmBuildBar';
@@ -4438,6 +4438,44 @@ try{
 }catch(e){ console.warn('[3e] 桥接失败：'+e.message); }
 
 let codexSel={zhuan:[],schools:[]},codexCats=[],codexQ='',codexQGu='',codexKind='蛊虫', tradeState=null, bagOpen=false, qiaoReopen=false, confirmText='';
+
+/* ===== 图鉴打开性能：可配置参数 + 渲染状态（不硬编码在逻辑里） =====
+   首屏同步只建 FIRST 条，其余按批在空闲帧追加；切页/检索会升 seq 取消旧批次。
+   卡片高度、截断行数等视觉参数在末尾 #qmCodexPerfCss 的 CSS 变量里。 */
+const CX_PERF={
+  FIRST:54,          // 首屏同步构建条数（9 列 × 6 行）
+  BATCH:54,          // 每个空闲帧追加条数
+  IDLE_TIMEOUT:120,  // requestIdleCallback 最大等待（ms）
+  CACHE:true         // 三标签缓存：切回时先显示旧数据再异步刷新
+};
+let cxRenderSeq=0,cxPending=null,cxCache={},cxPerf={last:null,cancelled:0};
+function cxSchedule(fn){
+  if(typeof requestIdleCallback==='function')
+    return {id:requestIdleCallback(fn,{timeout:CX_PERF.IDLE_TIMEOUT}),idle:true};
+  if(typeof requestAnimationFrame==='function')
+    return {id:requestAnimationFrame(fn),idle:false};
+  return {id:setTimeout(fn,0),idle:false,timer:true};
+}
+function cxCancel(p){
+  if(!p)return;
+  try{
+    if(p.idle&&typeof cancelIdleCallback==='function')cancelIdleCallback(p.id);
+    else if(p.timer)clearTimeout(p.id);
+    else if(typeof cancelAnimationFrame==='function')cancelAnimationFrame(p.id);
+  }catch(e){}
+}
+function cxSig(kind){
+  if(kind==='蛊虫')return JSON.stringify([codexSel.zhuan,codexSel.schools,codexQGu]);
+  if(kind==='材料')return JSON.stringify([codexCats,codexQ]);
+  return '';
+}
+window.QM_CODEX_PERF=function(){
+  const p=cxPerf.last||{};
+  return {kind:p.kind||'',total:p.total||0,firstBatch:p.firstBatch||0,
+    firstBatchMs:p.firstBatchMs||0,totalMs:p.totalMs||0,chunks:p.chunks||0,
+    maxChunkMs:p.maxChunkMs||0,done:!!p.done,cancelled:cxPerf.cancelled,
+    nodesAtFirstBatch:p.nodesAtFirstBatch||0};
+};
 function eid(){ return 'e'+(++ev)+'-'+Date.now().toString(36); }
 function send(o){ if(!sock||sock.readyState!==1){toast('未连接');return;} sock.send(JSON.stringify(Object.assign({event_id:eid()},o))); }
 function toast(s,warn,ms){const t=$('#toast');t.textContent=s;t.className=warn?'warn':'';t.style.display='block';clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',ms||1800);}
@@ -4458,7 +4496,8 @@ $('#connect').onclick=()=>{
     if(!nick){ $('#status').textContent='请填写昵称'; return toast('请填写昵称（全服唯一）',true); }
     $('#status').textContent='已连接 · 发送 hello 意图';
     send({type:'hello',account_id:aid,password:pass,code:$('#code').value.trim(),
-      nick,gender:$('#gender').value,birth:$('#birth').value});
+      nick,gender:$('#gender').value,birth:$('#birth').value,
+      qi_params_version:(window.QI_PARAM_VERSION||'')});
   };
   sock.onmessage=e=>{
     let m;try{m=JSON.parse(e.data);}catch(x){return;}
@@ -5046,8 +5085,14 @@ function openCodex(){
   modal('图 鉴',h);
   $('#modal').classList.add('qm-codex');   /* 3m：图鉴全屏 */
   $('#mBody').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{
+    if(b.dataset.k===codexKind)return;
     codexKind=b.dataset.k;openCodex();});
-  renderCodexFilters();bindCxSearch();askCodex();
+  renderCodexFilters();bindCxSearch();
+  /* 切标签先显示上一轮缓存，避免白屏；随后仍走服务端拉最新（已点亮状态会刷新） */
+  const hit=CX_PERF.CACHE&&cxCache[codexKind];
+  if(hit&&hit.sig===cxSig(codexKind))renderCodex(hit.m);
+  else{const g=$('#codexGrid');if(g)g.textContent='';}
+  askCodex();
 }
 /* 3k：检索框固定在页签行右侧；蛊虫 / 材料各存一份关键词，机制栏隐藏 */
 function bindCxSearch(){
@@ -5085,6 +5130,50 @@ function renderCodexFilters(){
 }
 function askCodex(){ send({type:'codex_query',kind:codexKind,zhuan:codexSel.zhuan,
   schools:codexSel.schools,cats:codexCats,q:codexKind==='蛊虫'?codexQGu:codexQ}); }
+function cxBadge(text,cls){
+  const s=document.createElement('span');s.className='cx-mat-badge'+(cls?' '+cls:'');
+  s.textContent=text;return s;
+}
+/* 材料 / 蛊虫卡片工厂：用 DOM API + textContent，避免逐条 innerHTML 解析与注入风险 */
+function cxCard(kind,x,extra){
+  const d=document.createElement('div');
+  if(kind==='材料'){
+    d.className='mcard';
+    const head=document.createElement('div');head.className='cx-mat-head';
+    const name=document.createElement('b');name.className='cx-mat-name';name.textContent=x.名称||'—';
+    const badges=document.createElement('div');badges.className='cx-mat-badges';
+    /* 转数徽标 + 凡级/仙级标记位：数据侧补齐转数后自动显示；无字段则不显示但保留槽位 */
+    /* 数据侧可写「转数」(1~5 玩法口径) 或「仙转数」(1~9 品阶口径)，优先仙转数 */
+    const zt=(x.仙转数!=null&&x.仙转数!=='')?x.仙转数:(x.转数!=null&&x.转数!==''?x.转数:x.转数范围);
+    if(zt!=null&&zt!=='')badges.appendChild(cxBadge(zt+'转','z'));
+    if(x.仙材===true)badges.appendChild(cxBadge('仙级','xian'));
+    else if(x.仙材===false)badges.appendChild(cxBadge('凡级','fan'));
+    badges.appendChild(cxBadge(extra&&extra.isNew?'2t 新增':(x.分类||'材料'),'cat'));
+    head.appendChild(name);head.appendChild(badges);
+    const hit=document.createElement('div');hit.className='hit';
+    hit.textContent=extra&&extra.isNew
+      ?((x.强度档||'')+' · 挂点 '+(x.挂点?x.挂点.length:0)+' 处')
+      :('次数 '+(x.出现次数==null?'—':x.出现次数)+' · '+(x.求证||'—'));
+    const desc=document.createElement('div');desc.className='d';desc.textContent=x.作用说明||'';
+    d.appendChild(head);d.appendChild(hit);d.appendChild(desc);
+    d.title=x.名称+'｜'+(x.分类||'')+'｜'+(x.作用说明||'')+'｜点击查看完整说明';
+    d.onclick=()=>openCxDetail('材料',x);
+    return d;
+  }
+  d.className='gcard'+(x.已获得?' got':'');
+  const art=document.createElement('div');art.className='cx-art';
+  const img=document.createElement('img');
+  img.src=window.QM_LH?window.QM_LH(x.名称):'lh_default.png';
+  img.alt='蛊立绘';img.loading='lazy';img.decoding='async';
+  art.appendChild(img);
+  const nm=document.createElement('div');nm.className='cx-n';nm.textContent=x.名称||'—';
+  const meta=document.createElement('div');meta.className='cx-meta';
+  meta.textContent=(x.转数||'—')+'转 · '+(x.流派||'待校订');
+  d.appendChild(art);d.appendChild(nm);d.appendChild(meta);
+  d.title=x.名称+'｜'+(x.描述||'')+'｜点击查看完整说明';
+  d.onclick=()=>openCxDetail('蛊虫',x);
+  return d;
+}
 function renderCodex(m){
   if(!$('#modal').classList.contains('on'))return;
   const st=$('#cxStat');if(st){
@@ -5095,27 +5184,52 @@ function renderCodex(m){
         '</b> 条 · 月相八相已接入（2r，仅带月相词条蛊）';}
     else st.innerHTML=`从上到下从一转开始 · 每排 <b>${m.columns}</b> 种，列不限 · 全库 <b>${m.total}</b> 条，筛出 <b>${m.count}</b> 条（组内 OR / 组间 AND）· 勾选 4/5 转查本轮收录的 318 条`;}
   const box=$('#codexGrid');if(!box)return;
-  box.style.gridTemplateColumns=`repeat(${m.columns},1fr)`;box.innerHTML='';
+  /* 新一轮渲染：取消上一轮残留的空闲批次，旧回调直接失效 */
+  cxCancel(cxPending);cxPending=null;
+  const seq=++cxRenderSeq;
+  if(cxPerf.last&&!cxPerf.last.done)cxPerf.cancelled++;
+  box.style.gridTemplateColumns=`repeat(${m.columns||9},1fr)`;
+  box.textContent='';
   if(m.kind==='机制'){
-    box.style.gridTemplateColumns='1fr';box.innerHTML=renderMechTable(m.mech);return;}
-  if(m.kind==='材料'){
-    (m.items||[]).forEach(x=>{const d=document.createElement('div');d.className='mcard';
-      d.innerHTML=`<b>${x.名称}</b><span class="cat${x.仙材?' fairy':''}">${x.分类}${x.仙材?' · 仙材':''}</span>`+
-        `<div class="hit">次数 ${x.出现次数==null?'—':x.出现次数} · ${x.求证}</div><div class="d">${x.作用说明}</div>`;
-      d.title=x.名称+'｜'+x.分类+'｜'+(x.作用说明||'');
-     d.onclick=()=>openCxDetail('材料',x);box.appendChild(d);});
-    // 阶段2t：新增材料 21 条并列展示（服务端 codex 随包下发，不动原 90 条口径）
-    (m.新增材料||[]).forEach(x=>{const d=document.createElement('div');d.className='mcard';
-      d.innerHTML=`<b>${x.名称}</b><span class="cat">2t 新增</span>`+
-        `<div class="hit">${x.强度档||''} · 挂点 ${x.挂点?x.挂点.length:0} 处</div><div class="d">${x.作用说明}</div>`;
-      d.title=x.名称+'｜'+(x.作用说明||'');
-      d.onclick=()=>openCxDetail('材料',x);box.appendChild(d);});return;}
-  (m.items||[]).forEach(g=>{const d=document.createElement('div');d.className='gcard'+(g.已获得?' got':'');
-    const gf=window.QM_LH?window.QM_LH(g.名称):'lh_default.png';
-    d.innerHTML='<div class="cx-art"><img src="'+gf+'" alt="蛊立绘" loading="lazy" decoding="async"></div>'+
-      '<div class="cx-n">'+esc2f(g.名称)+'</div>'+
-      '<div class="cx-meta">'+esc2f((g.转数||'—')+'转 · '+(g.流派||'待校订'))+'</div>';
-    d.title=g.名称+'｜'+(g.描述||'');d.onclick=()=>openCxDetail('蛊虫',g);box.appendChild(d);});
+    box.style.gridTemplateColumns='1fr';box.innerHTML=renderMechTable(m.mech);
+    cxPerf.last={kind:'机制',total:0,firstBatch:0,firstBatchMs:0,totalMs:0,chunks:1,done:true};
+    return;}
+  /* 材料 90 条 + 2t 新增 21 条沿用同一网格、同一卡片口径 */
+  const list=m.kind==='材料'
+    ? (m.items||[]).map(x=>({x:x,extra:null})).concat((m.新增材料||[]).map(x=>({x:x,extra:{isNew:true}})))
+    : (m.items||[]).map(x=>({x:x,extra:null}));
+  const t0=performance.now();
+  const first=Math.min(list.length,CX_PERF.FIRST);
+  const frag=document.createDocumentFragment();
+  for(let i=0;i<first;i++)frag.appendChild(cxCard(m.kind,list[i].x,list[i].extra));
+  box.appendChild(frag);
+  /* 老的分转系列标注钩子只认识已经插入的卡片，逐批通知它补齐 */
+  try{if(window.QM_CODEX_PATCH_CARDS)window.QM_CODEX_PATCH_CARDS(box);}catch(e){}
+  const t1=performance.now();
+  const perf={kind:m.kind,total:list.length,firstBatch:first,
+    firstBatchMs:+(t1-t0).toFixed(2),chunks:1,done:false,
+    maxChunkMs:+(t1-t0).toFixed(2),
+    nodesAtFirstBatch:box.querySelectorAll('*').length,totalMs:0};
+  cxPerf.last=perf;
+  if(CX_PERF.CACHE&&(m.kind==='蛊虫'||m.kind==='材料'))
+    cxCache[m.kind]={m:m,sig:cxSig(m.kind)};
+  let i=first;
+  const step=()=>{
+    if(seq!==cxRenderSeq)return;               // 被切页 / 检索取消
+    if(i>=list.length){perf.totalMs=+(performance.now()-t0).toFixed(2);perf.done=true;cxPending=null;return;}
+    const end=Math.min(i+CX_PERF.BATCH,list.length);
+    const c0=performance.now();
+    const f=document.createDocumentFragment();
+    for(;i<end;i++)f.appendChild(cxCard(m.kind,list[i].x,list[i].extra));
+    box.appendChild(f);
+    try{if(window.QM_CODEX_PATCH_CARDS)window.QM_CODEX_PATCH_CARDS(box);}catch(e){}
+    const c1=performance.now();
+    if(c1-c0>perf.maxChunkMs)perf.maxChunkMs=+(c1-c0).toFixed(2);
+    perf.chunks++;
+    cxPending=cxSchedule(step);
+  };
+  if(i<list.length)cxPending=cxSchedule(step);
+  else{perf.totalMs=+(t1-t0).toFixed(2);perf.done=true;}
 }
 // ===== 阶段2o：机制落地台账渲染（双端同源，数据来自 建机制落地台账.py） =====
 function mechLandHtml(L){
@@ -7662,6 +7776,9 @@ function infoHTML(pv){
     if(r.失败原因||r.原因)h+='<div class="jd-gap">'+esc(r.失败原因||r.原因)+'</div>';
     if(r.数值&&Object.keys(r.数值).length)
       h+='<div class="r"><span>预计数值</span><b>'+esc(Object.keys(r.数值).map(function(k){return k+' '+r.数值[k];}).join(' · '))+'</b></div>';
+    var _ab2=(window.me&&window.me.aperture&&window.me.aperture.炼道大阵)||{};
+    h+='<div class="r"><span>炼道大阵</span><b class="'+(_ab2.命中?'ok':'bad')+'">'+
+       (_ab2.命中?('已享 +'+(_ab2.百分点||0)+'%'):'无加成（须站阵法格）')+'</b></div>';
     return h+'</div>';
   }
   var d=pv.d||{},v=d.自由路径||{},g=v.元素闸门||{},ti=v.转数闸||{},h2='<div class="jd-info">';
@@ -7682,6 +7799,10 @@ function infoHTML(pv){
     h2+='<div class="warn">建议补：'+(advise.length?esc(advise.slice(0,6).join('、')):'暂无库内材料命中 '+esc(need.join('+')))+'</div>';
   }
   h2+='<div class="r"><span>说明</span><b>'+esc(d.说明||'')+'</b></div>';
+  /* Task #3：合炼面板常驻显示站位加成（服务端读表下发，客户端不内置百分点） */
+  var _ab=(window.me&&window.me.aperture&&window.me.aperture.炼道大阵)||{};
+  h2+='<div class="r"><span>炼道大阵</span><b class="'+(_ab.命中?'ok':'bad')+'">'+
+      (_ab.命中?('已享 +'+(_ab.百分点||0)+'%（'+esc(_ab.品级||'')+'福地）'):'无加成（须站阵法格）')+'</b></div>';
   return h2+'</div>';
 }
 /* 3k：可选目标 = 已有蛊方（可合炼 + 转数≥1 + 产物在原型库且可产出）。
@@ -8649,7 +8770,8 @@ function onSnapshot(){
 function helloObj(){
   var g=function(id){var e=$(id);return e?String(e.value||''):'';};
   return {type:'hello',account_id:g('aid').trim(),password:g('pass'),
-    code:g('code').trim(),nick:g('nick').trim(),gender:g('gender'),birth:g('birth')};
+    code:g('code').trim(),nick:g('nick').trim(),gender:g('gender'),birth:g('birth'),
+    qi_params_version:(window.QI_PARAM_VERSION||'')};
 }
 function cancelTimer(){if(NET.timer){clearTimeout(NET.timer);NET.timer=null;}}
 function schedule(){
@@ -12376,7 +12498,7 @@ html[data-qm-tile-art-style="pixel_a"][data-qm-square] #mapGrid .tile[data-qm-ar
 html[data-qm-tile-art-style="pixel_a"] .qm-art-board .tile[data-qm-art="water"]::after{
   content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
   background-image:url("qm_tiles_pixel.png");
-  background-size:4608px 64px;
+  background-size:12032px 64px;
   background-repeat:repeat-x;
   background-position-x:-1600px;
   image-rendering:crisp-edges;image-rendering:pixelated;
@@ -12386,7 +12508,11 @@ html[data-qm-tile-art-style="pixel_a"] .qm-art-board .tile[data-qm-art="water"]:
   from{background-position-x:-1600px}
   to  {background-position-x:-1856px}
 }
-/* ⚠ 收尾帧必须用 (IDX_WATER+4)*S = -1856，绝不能写 -N_SPRITE*S：
+/* 42N 修复：qm_tiles_pixel.png 实际 12032×64（188 格），此处 ::after 原写
+   background-size:4608px（只当 72 格）把整图压缩到 0.383 倍 → -1600px 实际落在
+   源图第 65 格（瀑布/石墙/大城一带），动画从 -1600 到 -1856 就跨过好几套不同贴图，
+   表现为「水域在不同贴图间流转」。改成 12032px 后 -1600/-1856 精确对应 25..28 四帧水波。
+⚠ 收尾帧必须用 (IDX_WATER+4)*S = -1856，绝不能写 -N_SPRITE*S：
    雪碧图从 29 扩到 35/41 格后，-N_SPRITE*S 会把动画拖过路/白骨原/
    草甸/花海贴图，水格会播出别的地块。第 4 批实测前拦下的坑。 */
 /* 路 / 白骨原 / 棕绿草甸：通用规则给的是暗绿边 #222a24，单独收边。
@@ -12442,7 +12568,7 @@ html[data-qm-tile-art-style="pixel_a"][data-qm-square] #mapGrid .tile[data-qm-ar
 html[data-qm-tile-art-style="pixel_a"] .qm-art-board .tile[data-qm-art="waterfall"]::after{
   content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
   background-image:url("qm_tiles_pixel.png");
-  background-size:4608px 64px;
+  background-size:12032px 64px;
   background-repeat:repeat-x;
   background-position-x:-4160px;
   image-rendering:crisp-edges;image-rendering:pixelated;
@@ -16444,6 +16570,14 @@ else boot();
       var i=new Image(); i.onload=function(){res(i);}; i.onerror=rej; i.src=url;
     });
   }
+  /* 42N：点位瓦片按需加载 —— 视口命中哪个点位才拉它那 2~3 张瓦 */
+  var PW_REQ={};
+  function ensurePw(sl){
+    if(PW_REQ[sl])return;PW_REQ[sl]=1;
+    loadImg('qm_pw_edge_'+sl+'.png').then(function(d){pwEdgeImgs[sl]=d;schedule();},function(){});
+    loadImg((PWX_SET[sl]?'qm_pwx_':'qm_pw_')+sl+'.png').then(function(d){pwImgs[sl]=d;schedule();},function(){});
+    if(FALL_SIDE[sl])loadImg(FALL_SIDE[sl]).then(function(d){fallSideImgs[sl]=d;schedule();},function(){});
+  }
   function load(){
     if(ready)return Promise.resolve(true);
     if(loading)return loading;
@@ -16451,28 +16585,28 @@ else boot();
                          loadImg(IMG_PAT),loadImg(IMG_WALL),loadImg(IMG_EDGE),loadImg(IMG_SHORE),loadImg(IMG_SHORE_CELL)]).then(function(a){
       img=a[0];grass=a[1];patImg=a[2];wallImg=a[3];edgeImg=a[4];shoreImg=a[5];shoreCellImg=a[6];ready=true;loading=null;return true;
     },function(e){loading=null;throw e;});
-    /* 装饰图集单独一路：缺图不影响主五层，只是没有竹子/树木/摊棚 */
+    /* 42N：以下「单独一路」资源共 40+ 张 / 17 MiB，旧版与首屏必需 7 张同时发起，
+       挤占连接与解码 → 进游戏必等 2~3 秒。改为必需资源 ready 之后再启动。
+       按点位命名的瓦片（pwEdge/pwImgs/fallSide）进一步改成 ensurePw() 按需。 */
+    var lazy=function(){
+      /* 装饰图集单独一路：缺图不影响主五层，只是没有竹子/树木/摊棚 */
     loadImg(IMG_DECO).then(function(d){decoImg=d;schedule();},function(){decoImg=null;});
     loadImg(IMG_SHORE_LAND).then(function(d){shoreLand=d;schedule();},function(){shoreLand=null;});
     loadImg(IMG_SHORE_WATER).then(function(d){shoreWater=d;schedule();},function(){shoreWater=null;});
     /* 第 41 批：三大江水体瓦片 + 按江分色岸瓦片，各自独立一路，缺图自动回退 v7 青绿 */
     /* 第 42 批 A：点位瓦片组，每点位 4 张拼接瓦 */
-    Object.keys(PW_SET).forEach(function(nm){var sl=PW_SET[nm];loadImg('qm_pw_edge_'+sl+'.png').then(function(d){
-      pwEdgeImgs[sl]=d;schedule();},function(){});});
     STREAM_SET.forEach(function(u,k){loadImg(u).then(function(d){streamImgs[k]=d;schedule();},function(){});});
     loadImg('qm_stream_alpha.png').then(function(d){streamAlphaImg=d;schedule();},function(){});
     loadImg('qm_stream_foam.png').then(function(d){streamFoamImg=d;schedule();},function(){});
     ['qm_stream_water_huang.png','qm_stream_water_qing.png'].forEach(function(u,k){
       loadImg(u).then(function(d){streamWaterImgs[k]=d;schedule();},function(){});});
-    Object.keys(FALL_SIDE).forEach(function(sl){loadImg(FALL_SIDE[sl]).then(function(d){fallSideImgs[sl]=d;schedule();},function(){});});
-    Object.keys(PW_SET).forEach(function(nm){var sl=PW_SET[nm];
-      var f=(PWX_SET[sl]?'qm_pwx_':'qm_pw_')+sl+'.png';
-      loadImg(f).then(function(d){pwImgs[sl]=d;schedule();},function(){});});
     RIVER_IMGS.forEach(function(u,k){loadImg(u).then(function(d){
       riverImgs[k]=d; if(ctx&&d){try{RIVERPAT[k]=ctx.createPattern(d,'repeat');}catch(e){}} schedule();
     },function(){});});
     SHORE_LAND_BY_KIND.forEach(function(u,k){loadImg(u).then(function(d){shoreLandBK[k]=d;schedule();},function(){});});
     SHORE_WATER_BY_KIND.forEach(function(u,k){loadImg(u).then(function(d){shoreWaterBK[k]=d;schedule();},function(){});});
+    };
+    Promise.resolve(loading).then(lazy,function(){});
     return loading;
   }
   function ground(r,c){
@@ -16845,10 +16979,12 @@ else boot();
       else{var lr=ws(r,c-1)&&ws(r,c+1), ud=ws(r-1,c)&&ws(r+1,c);
         if(lr&&!ud)bd='v'; else if(ud&&!lr)bd='h'; else bd=(!ws(r-1,c)||!ws(r+1,c))?'v':'h';}
       var bi=bd==='h'?16:17;
-      var wp=SURFPAT[1];                       /* 先铺水，桥底不露石地 */
-      if(wp){ctx.fillStyle=wp;ctx.fillRect(P.x-1,P.y-1,BOX.cw+2,BOX.ch+2);}
-      var bx=(bi%COLS)*CELL_W, by=Math.floor(bi/COLS)*CELL_H;
-      ctx.drawImage(img,bx,by,CELL_W,CELL_H,P.x-1,P.y-1,BOX.cw+2,BOX.ch+2);
+      /* 42M：桥底不再用 SURFPAT[1] 旧青绿水（与三大江分色断层、桥边冒青绿条），
+         改取与 surfAt 同口径的 RIVERPAT[riverKindOf] —— 桥下的水就是邻格的水方块。
+         桥面统一交给 bridgeLayer() 按连通段绘制，这里不再单独画 16/17 木桥瓦。 */
+      var rk=riverKindOf(r,c), wp=(rk>=0&&RIVERPAT[rk])?RIVERPAT[rk]:SURFPAT[1];
+      if(wp){ctx.save();ctx.translate(P.x,P.y);ctx.fillStyle=wp;
+             ctx.fillRect(-1,-1,BOX.cw+2,BOX.ch+2);ctx.restore();}
       return true;
     }
     if(nm==='渡口'){                           /* 第 10 批：渡口=新机制木栈码头，不画贯通木桥 */
@@ -17580,6 +17716,7 @@ else boot();
     return q;
   }
   function pwTileAt(i,j,r,c){
+    var sl0=PW_SET[pwName(r,c)];if(sl0)ensurePw(sl0);   /* 42N：只拉视口命中点位的瓦 */
     if(window.QM_AB&&QM_AB.active&&AB_SET[pwName(r,c)])return false;  /* [AB_VERIFY] 区域型交给整块烘焙底图 */
     if(!ready)return false;
     if(pwSideAt(i,j,r,c))return true;
@@ -17788,6 +17925,10 @@ else boot();
      草层整层渲到离屏 → 允许格并集硬 mask 经 blur 成软 mask → destination-in → 叠回主 canvas。
      羽化只作用在草层自身边界，不改任何点位/水/岸瓦片，也不碰逻辑。 */
   var QM_GRASS_FEATHER=false;
+  /* 42O（v0.6.3）：草层视口位图缓存。纯状态快照（每秒）或同帧重复重绘时视口没动，
+     不必把 6~9 张 488×488 分块 canvas 再逐张 clip+drawImage 一遍；命中只贴 1 张。
+     走路导致 TOP 变化时按 key 自动失效重建，画面口径与原实现逐像素一致。 */
+  var _gVp=null,_gVpKey='';
   var _gLayer=null,_gHard=null,_gSoft=null,_gKey='';
   function gBuf(cv,key){
     var dpr=Math.min(window.devicePixelRatio||1,DPR_MAX);
@@ -17811,6 +17952,22 @@ else boot();
     var r0=Math.floor((TOP.r-1)/GCH),r1=Math.floor((TOP.r+NR+1)/GCH);
     var c0=Math.floor((TOP.c-1)/GCH),c1=Math.floor((TOP.c+N+1)/GCH);
     var dst=ctx,gl=null;
+    var _dpr=Math.min(window.devicePixelRatio||1,DPR_MAX);
+    var _vk=TOP.r+','+TOP.c+','+N+','+NR+','+Math.round(step*10)+','+Math.round(stepY*10)+
+            ','+ox+','+oy+','+_dpr+','+Math.round(BOX.w)+'x'+Math.round(BOX.h);
+    if(!feather&&_gVp&&_gVpKey===_vk){
+      try{ctx.drawImage(_gVp,0,0,BOX.w,BOX.h);}catch(e){}
+      return;
+    }
+    if(!feather){
+      /* 每次 miss 用全新空 canvas（旧位图交给 GC），避免绘制路径里出现 clearRect */
+      _gVp=document.createElement('canvas');
+      _gVp.width=Math.max(1,Math.round(BOX.w*_dpr));
+      _gVp.height=Math.max(1,Math.round(BOX.h*_dpr));
+      _gVpKey=_vk;
+      dst=_gVp.getContext('2d');
+      dst.setTransform(_dpr,0,0,_dpr,0,0);
+    }
     if(feather){
       _gLayer=gBuf(_gLayer);_gHard=gBuf(_gHard);_gSoft=gBuf(_gSoft);
       var gh2=_gHard.getContext('2d'),gs2=_gSoft.getContext('2d');
@@ -17831,6 +17988,7 @@ else boot();
       try{dst.drawImage(cv,x,y,CS,CS);}catch(e){}
     }
     dst.restore();
+    if(!feather){try{ctx.drawImage(_gVp,0,0,BOX.w,BOX.h);}catch(e){}return;}
     if(feather){
       gl.globalCompositeOperation='destination-in';
       gl.drawImage(_gSoft,0,0,BOX.w,BOX.h);
@@ -17851,17 +18009,58 @@ else boot();
       AB_MCACHE={}, AB_TCACHE={};
   var AB_KIND={'w41':{slot:4,dens:0.3,scale:0.34,tint:null},'w26':{slot:3,dens:0.86,scale:0.3,tint:[168, 178, 240]},'w28':{slot:3,dens:0.8,scale:0.32,tint:[140, 178, 232]},'w32':{slot:2,dens:0.72,scale:0.46,tint:[118, 140, 96]},'w34':{slot:0,dens:0.78,scale:0.44,tint:[120, 186, 220]},'w35':{slot:3,dens:0.92,scale:0.3,tint:[176, 192, 116]},'w40':{slot:7,dens:0.55,scale:0.42,tint:[104, 112, 108]},'w43':{slot:0,dens:0.7,scale:0.38,tint:[120, 178, 108]},'w44':{slot:3,dens:0.88,scale:0.32,tint:[166, 166, 110]},'w24':{slot:4,dens:0.8,scale:0.38,tint:[222, 220, 210],tinted:true},'w25':{slot:3,dens:0.52,scale:0.3,tint:[230, 196, 124]},'w33':{slot:4,dens:0.62,scale:0.38,tint:[150, 120, 92],tinted:true},'w37':{slot:4,dens:0.64,scale:0.38,tint:[152, 164, 134],tinted:true},'w38':{slot:3,dens:0.58,scale:0.32,tint:[128, 112, 168]},'w39':{slot:4,dens:0.6,scale:0.36,tint:[196, 164, 120],tinted:true},'w42':{slot:7,dens:0.48,scale:0.34,tint:[108, 118, 126]},'w45':{slot:4,dens:0.5,scale:0.34,tint:[158, 76, 56]},'w76':{slot:4,dens:0.48,scale:0.34,tint:[152, 122, 196]},'w12':{slot:3,dens:0.34,scale:0.3,tint:[206, 220, 156],tinted:true},'w13':{slot:7,dens:0.32,scale:0.34,tint:[142, 134, 126],tinted:true},'w14':{slot:0,dens:0.36,scale:0.34,tint:[150, 172, 104],tinted:true},'w15':{slot:3,dens:0.34,scale:0.3,tint:[232, 204, 132],tinted:true},'w16':{slot:2,dens:0.36,scale:0.34,tint:[160, 186, 160],tinted:true},'w17':{slot:4,dens:0.32,scale:0.32,tint:[132, 112, 156],tinted:true},'w18':{slot:7,dens:0.4,scale:0.34,tint:[140, 132, 126],tinted:true},'w19':{slot:3,dens:0.34,scale:0.3,tint:[220, 228, 164],tinted:true},'w20':{slot:0,dens:0.36,scale:0.34,tint:[120, 112, 88],tinted:true},'w21':{slot:4,dens:0.52,scale:0.36,tint:[190, 186, 172],tinted:true},'w22':{slot:7,dens:0.36,scale:0.32,tint:[148, 132, 114],tinted:true},'w23':{slot:3,dens:0.38,scale:0.3,tint:[186, 172, 132],tinted:true},'w46':{slot:3,dens:0.34,scale:0.3,tint:[168, 178, 172],tinted:true},'w47':{slot:7,dens:0.4,scale:0.34,tint:[152, 152, 182],tinted:true},'w48':{slot:7,dens:0.38,scale:0.32,tint:[142, 138, 158],tinted:true},'w49':{slot:0,dens:0.36,scale:0.34,tint:[108, 122, 88],tinted:true},'w50':{slot:4,dens:0.46,scale:0.36,tint:[170, 178, 158],tinted:true},'w51':{slot:2,dens:0.38,scale:0.32,tint:[178, 192, 158],tinted:true},'w52':{slot:4,dens:0.5,scale:0.36,tint:[196, 150, 108],tinted:true},'w53':{slot:7,dens:0.42,scale:0.34,tint:[150, 156, 156],tinted:true},'w54':{slot:2,dens:0.34,scale:0.32,tint:[110, 130, 142],tinted:true},'w55':{slot:3,dens:0.36,scale:0.3,tint:[186, 184, 176],tinted:true},'w56':{slot:4,dens:0.56,scale:0.38,tint:[214, 212, 208],tinted:true},'w57':{slot:3,dens:0.36,scale:0.3,tint:[206, 192, 220],tinted:true},'w58':{slot:3,dens:0.2,scale:0.28,tint:[214, 176, 116],tinted:true},'w59':{slot:4,dens:0.22,scale:0.3,tint:[176, 178, 164],tinted:true},'w60':{slot:4,dens:0.24,scale:0.32,tint:[182, 166, 128],tinted:true},'w61':{slot:0,dens:0.2,scale:0.28,tint:[178, 204, 186],tinted:true},'w62':{slot:3,dens:0.2,scale:0.28,tint:[218, 190, 152],tinted:true},'w63':{slot:4,dens:0.24,scale:0.3,tint:[178, 148, 116],tinted:true},'w64':{slot:7,dens:0.22,scale:0.3,tint:[104, 88, 72],tinted:true},'w65':{slot:2,dens:0.22,scale:0.3,tint:[176, 196, 158],tinted:true},'w66':{slot:3,dens:0.2,scale:0.28,tint:[212, 180, 140],tinted:true},'w67':{slot:4,dens:0.24,scale:0.32,tint:[186, 188, 174],tinted:true},'w68':{slot:4,dens:0.24,scale:0.3,tint:[160, 150, 128],tinted:true},'w69':{slot:0,dens:0.22,scale:0.3,tint:[86, 102, 88],tinted:true},'w70':{slot:3,dens:0.24,scale:0.3,tint:[132, 104, 150],tinted:true},'w71':{slot:3,dens:0.2,scale:0.28,tint:[176, 162, 142],tinted:true},'w72':{slot:0,dens:0.22,scale:0.3,tint:[156, 178, 140],tinted:true},'w73':{slot:0,dens:0.2,scale:0.3,tint:[86, 124, 72],tinted:true},'w74':{slot:4,dens:0.22,scale:0.3,tint:[156, 172, 124],tinted:true},'w75':{slot:3,dens:0.2,scale:0.28,tint:[186, 158, 102],tinted:true},'w77':{slot:7,dens:0.22,scale:0.3,tint:[106, 104, 104],tinted:true},'w78':{slot:2,dens:0.18,scale:0.3,tint:[128, 178, 132],tinted:true},'w01':{slot:3,dens:0.34,scale:0.3,tint:[176, 206, 102],tinted:true},'w29':{slot:3,dens:0.24,scale:0.3,tint:[206, 224, 214],tinted:true},'w36':{slot:4,dens:0.22,scale:0.3,tint:[150, 178, 162],tinted:true}};
   function abHash(a,b,s){var h=(a*374761393+b*668265263+s*1442695041)|0;h=(h^(h>>>13))*1274126177;return ((h^(h>>>16))>>>0)/4294967296;}
+  /* 42N：A+ 资源改为「视口按需加载 + LRU」。旧版 abLoad 一次 new Image() 130 张
+     （65 主图 + 65 wet，约 130 MiB 解码常驻）→ 进游戏必等 2~3 秒，且青岩皮肤走遍
+     全图后 65 张 2 MiB 大图全驻内存，明显比 dark/pixel_a 卡（那两套皮肤的 CSS 层
+     不透明，A+ 大图被盖住，压力小得多）。
+     现在只解码当前视口命中的点位（通常 1~3 个 ≈ 4~6 MB），视口平移由 abLayer 增量补；
+     AB_LRU 上限 8 个 slug，旧点位出队即释放，避免越玩越卡。 */
+  var AB_REQ={}, AB_LRU=[], AB_LRU_MAX=8, AB_COMP={};
+  /* 42O 性能修复（v0.6.3）：把「wet + 主图 + 语义散点」一次性烘焙到离屏 canvas。
+     旧版每帧对视口内每个点位都逐个 drawImage 散点（全图 19515 个，视口内常 600~1000 个），
+     走一格触发一次全屏重绘（5 次/秒）→ 青岩皮肤明显比 dark/pixel_a 卡。
+     缓存尺寸 = 主图原始尺寸（与缩放无关，可跨视口复用），之后每帧每点位只画 1 次。 */
+  function abDrop(sl){
+    if(AB_IMGS[sl])delete AB_IMGS[sl];
+    if(AB_WET[sl])delete AB_WET[sl];
+    /* 关键：淘汰时连请求标记一起清。旧版「保留 AB_REQ 以免反复 new Image」导致
+       被 LRU 踢掉的点位下次进视口时 abEnsure 直接 return、底图永远空白且每帧空转。 */
+    for(var k in AB_REQ)if(k.split('|')[1]===sl)delete AB_REQ[k];
+    abClearComp(sl);
+  }
+  function abClearComp(sl){
+    for(var k in AB_COMP)if(k.split('|')[1]===sl)delete AB_COMP[k];
+  }
+  function abRedraw(){ try{var g=window.QM_GROUND;if(g&&g.schedule)g.schedule();else if(g&&g.redrawAll)g.redrawAll();}catch(e){} }
+  function abTouch(sl){
+    var i=AB_LRU.indexOf(sl);if(i>=0)AB_LRU.splice(i,1);
+    AB_LRU.push(sl);
+    while(AB_LRU.length>AB_LRU_MAX)abDrop(AB_LRU.shift());
+  }
+  function abEnsure(sl,skin){
+    var pfx=(sl==='w01'&&window.QM_AB&&QM_AB.alt)?'qm_ab2_':'qm_ab_';
+    var key=skin+'|'+sl+'|'+pfx;
+    if(AB_REQ[key])return;AB_REQ[key]=1;
+    abTouch(sl);                     /* 先占位；onload 时据此判断是否已被淘汰 */
+    var u=pfx+skin+'_'+sl+'.png',im=new Image();
+    im.onload=function(){if(AB_LRU.indexOf(sl)<0)return;AB_IMGS[sl]=im;abClearComp(sl);abTouch(sl);abRedraw();};
+    im.onerror=function(){};im.src=u;
+    var u2=pfx+'wet_'+skin+'_'+sl+'.png',w=new Image();
+    w.onload=function(){if(AB_LRU.indexOf(sl)<0)return;AB_WET[sl]=w;abClearComp(sl);abTouch(sl);abRedraw();};
+    w.onerror=function(){abClearComp(sl);abRedraw();};
+    w.src=u2;
+  }
   function abLoad(skin,done){
-    var keys=Object.keys(AB_BOX),left=keys.length*2+1;
-    keys.forEach(function(sl){var pfx=(sl==='w01'&&window.QM_AB&&QM_AB.alt)?'qm_ab2_':'qm_ab_';
-      var u=pfx+skin+'_'+sl+'.png',im=new Image();
-      im.onload=function(){AB_IMGS[sl]=im;if(--left===0)done&&done();};
-      im.onerror=function(){if(--left===0)done&&done();};im.src=u;
-      var u2=pfx+'wet_'+skin+'_'+sl+'.png',w=new Image();
-      w.onload=function(){AB_WET[sl]=w;if(--left===0)done&&done();};
-      w.onerror=function(){if(--left===0)done&&done();};w.src=u2;});
-    var sp=new Image();sp.onload=function(){AB_SPR=sp;if(--left===0)done&&done();};
-    sp.onerror=function(){if(--left===0)done&&done();};sp.src='deco_atlas.png';
+    if(!AB_SPR){var sp=new Image();
+      sp.onload=function(){AB_SPR=sp;try{abRedraw();}catch(e){}};
+      sp.onerror=function(){};sp.src='deco_atlas.png';}
+    if(typeof TOP!=='undefined'&&N){
+      for(var sl in AB_BOX){var bx=AB_BOX[sl];
+        if(bx.r0-AB_PAD>TOP.r+NR+2||bx.r0+bx.h+AB_PAD<TOP.r-2||
+           bx.c0-AB_PAD>TOP.c+N+2||bx.c0+bx.w+AB_PAD<TOP.c-2)continue;
+        abEnsure(sl,skin);}
+    }
+    if(done)done();
   }
   /* 连续坐标散点：把世界空间按 0.42 格分块，每块用 (块坐标,seed) 确定性哈希出一个
      块内抖动位置 → 位置不落在格心网格上；区域噪声决定成片出现，不逐格撒。 */
@@ -17908,14 +18107,49 @@ else boot();
     AB_TCACHE[key]=c;return c;
   }
   var AB_NAME={'w41':'寒潭','w26':'月兰花海','w34':'月下竹林','w28':'月兰花田','w32':'野松林','w35':'山鹿草甸','w40':'黑棘林','w43':'刺棘林','w44':'豺狼领地','w24':'白骨原','w25':'黄金山','w33':'熊领','w37':'猴群石林','w38':'毒虫崖','w39':'狮子岭','w42':'铁鳞坡','w45':'赤炎坡','w76':'轰雷山·禁地','w12':'凤凰山','w13':'百炼山','w14':'花果山','w15':'黄果山','w16':'云竹山脉','w17':'紫竹山','w18':'火炭山','w19':'栖凰顶','w20':'腐臭烂泥山','w21':'顽石滩','w22':'悲风山脉','w23':'龟背山','w46':'义天山','w47':'悬磁山·雷磁山','w48':'雷流山','w49':'百兽山','w50':'三叉山','w51':'飞猴山','w52':'蜈蚣峡谷','w53':'铁牙山','w54':'玄冥山','w55':'剑断山谷','w56':'白骨山','w57':'紫幽山','w58':'巴家','w59':'乔家','w60':'蟾鸣山·贾家','w61':'罗家·天蓝山','w62':'武家·武仪山','w63':'侯家','w64':'影宗','w65':'夏家','w66':'柴家·人烟山','w67':'池家','w68':'翼家','w69':'羊家·鬼手山','w70':'五毒教','w71':'姚家','w72':'飞家','w73':'西部群山','w74':'东南群山','w75':'人烟山脉','w77':'弑魂大凹地','w78':'江心大漩涡·尸皇芋顶天','w01':'毒水瀑布','w29':'大瀑布','w36':'山溪瀑布'};
+  /* 42O：离屏烘焙（wet + 主图 + 语义散点）。缓存按 skin|slug|前缀，随 LRU 一起释放。
+     缓存生成后立刻释放两张解码大图，8 个 slug 的常驻解码内存由 ~104MB 降到 ~52MB。 */
+  function abComposite(sl,bx){
+    var pfx=(sl==='w01'&&window.QM_AB&&QM_AB.alt)?'qm_ab2_':'qm_ab_';
+    var key=QM_AB.skin+'|'+sl+'|'+pfx;
+    if(AB_COMP[key])return AB_COMP[key];
+    var im=AB_IMGS[sl];if(!im)return null;
+    var wet=AB_WET[sl];
+    var c=document.createElement('canvas');c.width=im.width;c.height=im.height;
+    var g=c.getContext('2d');
+    if(wet)try{g.drawImage(wet,0,0,wet.width,wet.height,0,0,c.width,c.height);}catch(e){}
+    try{g.drawImage(im,0,0);}catch(e){}
+    /* 主图覆盖世界范围：(bx.r0-PAD,bx.c0-PAD) 起 (bx.h+2PAD)×(bx.w+2PAD) 格 */
+    var kr=c.height/(bx.h+2*AB_PAD), kc=c.width/(bx.w+2*AB_PAD);
+    var r0=bx.r0-AB_PAD, c0=bx.c0-AB_PAD;
+    var mo=abMotes(sl,bx);
+    for(var k=0;k<mo.length;k++){
+      var m=mo[k],sx=(m.fc-c0)*kc, sy=(m.fr-r0)*kr;
+      if(sx<-40||sy<-40||sx>c.width+40||sy>c.height+40)continue;
+      var w=m.sc*kc;
+      var spr=AB_SPR, srcx=m.slot*64;
+      if(AB_KIND[sl].tinted){spr=abTint(m.slot,AB_KIND[sl].tint);srcx=0;}
+      if(spr){
+        g.save();g.translate(sx,sy);g.rotate(m.rot);g.globalAlpha=m.a;
+        try{g.drawImage(spr,srcx,0,64,64,-w/2,-w/2,w,w);}catch(e){}
+        g.restore();
+      }
+    }
+    AB_COMP[key]=c;
+    delete AB_IMGS[sl];delete AB_WET[sl];
+    return c;
+  }
   function abLayer(){
     if(!window.QM_AB||!QM_AB.active)return;
     var stepX=BOX.cw+BOX.gapX, stepY=BOX.ch+BOX.gapY, ox=BOX.ox||0, oy=BOX.oy||0;
     for(var sl in AB_BOX){
-      var bx=AB_BOX[sl],im=AB_IMGS[sl];if(!im)continue;
+      var bx=AB_BOX[sl];
       /* 性能：视口外点位不渲染、不生成散点 */
       if(bx.r0-AB_PAD>TOP.r+NR+2||bx.r0+bx.h+AB_PAD<TOP.r-2||
          bx.c0-AB_PAD>TOP.c+N+2||bx.c0+bx.w+AB_PAD<TOP.c-2)continue;
+      var comp=abComposite(sl,bx);
+      if(!comp){abEnsure(sl,QM_AB.skin);continue;}  /* 42N/42O：视口平移增量加载（必须在视口检查之后） */
+      abTouch(sl);
       /* 整块一次落位：底图左上角对应世界格 (bx.r0-PAD, bx.c0-PAD) */
       var x0=ox+(bx.c0-AB_PAD-TOP.c)*stepX, y0=oy+(bx.r0-AB_PAD-TOP.r)*stepY;
       var dw=(bx.w+2*AB_PAD)*AB_Q*(stepX/AB_Q), dh=(bx.h+2*AB_PAD)*AB_Q*(stepY/AB_Q);
@@ -17926,50 +18160,64 @@ else boot();
           ctx.save();ctx.translate(dx,dy);ctx.fillStyle=pd;
           ctx.fillRect(x0-dx,y0-dy,dw,dh);ctx.restore();}
       }
-      /* 水域侵入草地：不做线状岸带，只在轮廓外铺一圈渐隐的青绿湿草/浅水色 */
-      var wet=AB_WET[sl];
-      if(wet)try{ctx.drawImage(wet,0,0,wet.width,wet.height,x0,y0,dw,dh);}catch(e){}
-      try{ctx.drawImage(im,0,0,im.width,im.height,x0,y0,dw,dh);}catch(e){}
-      /* 语义散点：连续世界坐标 → 屏幕坐标，无格心吸附 */
-      var mo=abMotes(sl,bx);
-      for(var k=0;k<mo.length;k++){
-        var m=mo[k],sx=ox+(m.fc-TOP.c)*stepX, sy=oy+(m.fr-TOP.r)*stepY;
-        if(sx<-40||sy<-40||sx>BOX.w+40||sy>BOX.h+40)continue;
-        var w=AB_Q*m.sc*(stepX/AB_Q);
-        var spr=AB_SPR, srcx=m.slot*64;
-        if(AB_KIND[sl].tinted){spr=abTint(m.slot,AB_KIND[sl].tint);srcx=0;}
-        if(spr){
-          ctx.save();ctx.translate(sx,sy);ctx.rotate(m.rot);ctx.globalAlpha=m.a;
-          try{ctx.drawImage(spr,srcx,0,64,64,-w/2,-w/2,w,w);}catch(e){}
-          ctx.restore();
-        }
-      }
+      /* 42O：水域侵入草地 + 主图 + 语义散点已烘焙在 comp 里，整块一次落位 */
+      try{ctx.drawImage(comp,0,0,comp.width,comp.height,x0,y0,dw,dh);}catch(e){}
     }
   }
   window.QM_AB={
-    active:false,skin:'qingyan',integrate:true,alt:false,
-    setAlt:function(v){this.alt=!!v;var self=this;abLoad(this.skin,function(){AB_TCACHE={};
-      if(self.active)try{window.QM_GROUND.redrawAll();}catch(e){}});},
+    active:true,skin:'qingyan',integrate:true,alt:false,   /* 42M：默认启用，见 [QM_AB_BOOT] */
+    setAlt:function(v){this.alt=!!v;var self=this;
+      for(var k in AB_REQ)if(k.indexOf('|w01|')>0)delete AB_REQ[k];
+      delete AB_IMGS.w01;delete AB_WET.w01;
+      abLoad(this.skin,function(){AB_TCACHE={};
+      if(self.active)try{abRedraw();}catch(e){}});},
     on:function(skin){var self=this;if(skin)this.skin=skin;this.active=true;
-      var self=this;abLoad(this.skin,function(){AB_TCACHE={};try{window.QM_GROUND.redrawAll();}catch(e){}});},
-    off:function(){this.active=false;try{window.QM_GROUND.redrawAll();}catch(e){}},
+      var self=this;abLoad(this.skin,function(){AB_TCACHE={};try{abRedraw();}catch(e){}});},
+    off:function(){this.active=false;try{abRedraw();}catch(e){}},
     setSkin:function(sk){this.skin=sk;var self=this;
-      abLoad(sk,function(){AB_TCACHE={};if(self.active)try{window.QM_GROUND.redrawAll();}catch(e){}});},
+      abLoad(sk,function(){AB_TCACHE={};if(self.active)try{abRedraw();}catch(e){}});},
     state:function(){return {active:this.active,skin:this.skin,integrate:this.integrate,imgs:Object.keys(AB_IMGS),
-      sprites:!!AB_SPR,moteCounts:(function(){var o={};for(var s in AB_BOX)o[s]=abMotes(s,AB_BOX[s]).length;return o;})()};}
+      comp:Object.keys(AB_COMP),lru:AB_LRU.slice(),sprites:!!AB_SPR,
+      moteCounts:(function(){var o={};for(var s in AB_BOX)o[s]=abMotes(s,AB_BOX[s]).length;return o;})()};}
   };
+  /* [QM_AB_BOOT] 42M：此前 active=false 且全仓无 QM_AB.on() 调用点，abLoad 永不触发，
+     594 张 qm_ab* 打进包却一张都不请求、A+ 65 点位层在真机完全不显示。
+     这里在 DOM 就绪后启动，并把 CSS 皮肤（无属性/dark/pixel_a）联动到资源皮肤
+     （qingyan/dark/pixel_a）；树层的皮肤资源随 QM_AB.skin 自动跟随。 */
+  setTimeout(function(){try{QM_AB.on('qingyan');}catch(e){}},0);
+  try{new MutationObserver(function(){
+    if(!window.QM_AB||!QM_AB.active)return;
+    var sk=document.documentElement.getAttribute('data-qm-tile-art-style')||'qingyan';
+    if(sk!=='dark'&&sk!=='pixel_a')sk='qingyan';
+    if(QM_AB.skin!==sk)QM_AB.setSkin(sk);
+  }).observe(document.documentElement,{attributes:true,attributeFilter:['data-qm-tile-art-style']});}catch(e){}
   /* [TREE_42K BEGIN] 算法种树层 -------------------------------------------------
      连续绝对坐标 + 固定 seed、按 8 格 chunk 哈希缓存、视口外不渲染、不逐格存树。
      散树（低密度）/ 树林簇（区域噪声成片、密度×3，簇内最多 2 种树贴图）两态。
      挂点：地块风格类型.json 的 名称到类别（154 名）；平原/树林/山 可种，
      城池/大寨/小寨/水 + 路/桥/渡口/水岸/浅滩 排除。树高 2.6~3.5 格，
      一次 drawImage 跨格绘制，不受格裁切。三皮肤各一套染色资源，只换色不改剪影。 */
-  var TREE_CAT={'铁家·万程山':'城池','商家·商家城':'城池','铁家·万程山·深处':'城池','商家·商家城·深处':'城池','乔家':'大寨','巴家':'大寨','武家·武仪山':'大寨','罗家·天蓝山':'大寨','影宗':'大寨','翼家':'大寨','蟾鸣山·贾家':'大寨','池家':'大寨','柴家·人烟山':'大寨','夏家':'大寨','羊家':'大寨','侯家':'大寨','柴家·人烟山·深处':'大寨','武家·武仪山·深处':'大寨','巴家·深处':'大寨','罗家·天蓝山·深处':'大寨','影宗·深处':'大寨','夏家·深处':'大寨','侯家·深处':'大寨','翼家·深处':'大寨','乔家·深处':'大寨','蟾鸣山·贾家·深处':'大寨','羊家·深处':'大寨','池家·深处':'大寨','青茅山':'小寨','寨墙':'小寨','寨门':'小寨','蛊室':'小寨','酒肆':'小寨','学堂':'小寨','演武广场':'小寨','客栈':'小寨','悬赏榜':'小寨','商铺':'小寨','家主阁':'小寨','东坡蜂箱':'小寨','花酒行商':'小寨','熊家聚材坊':'小寨','熊家酒场':'小寨','醉肆':'小寨','东坡养鱼鳞盘':'小寨','白家聚材坊':'小寨','后山瀑布':'小寨','花酒传承':'小寨','山岩':'山','凤凰山':'山','剑断山谷':'山','玄冥山':'山','西部群山':'山','黄果山':'山','百炼山':'山','百兽山':'山','花果山':'山','蜈蚣峡谷':'山','弑魂大凹地':'山','顽石滩':'山','悲风山脉':'山','栖凰顶':'山','云竹山脉':'山','紫竹山':'山','火炭山':'山','悬磁山·雷磁山':'山','腐臭烂泥山':'山','人烟山脉':'山','白骨山':'山','雷流山':'山','东南群山':'山','黄果山·深处':'山','玄冥山·深处':'山','悲风山脉·深处':'山','剑断山谷·深处':'山','百炼山·深处':'山','栖凰顶·深处':'山','人烟山脉·深处':'山','云竹山脉·深处':'山','凤凰山·深处':'山','西部群山·深处':'山','百兽山·深处':'山','白骨山·深处':'山','雷流山·深处':'山','花果山·深处':'山','紫竹山·深处':'山','火炭山·深处':'山','东南群山·深处':'山','悬磁山·雷磁山·深处':'山','腐臭烂泥山·深处':'山','蜈蚣峡谷·深处':'山','弑魂大凹地·深处':'山','顽石滩·深处':'山','赤炎坡':'山','毒虫崖':'山','龟背山':'山','狮子岭':'山','轰雷山·禁地':'山','猴群石林':'山','铁鳞坡':'山','狗熊岭':'山','黄金山':'山','赤炎坡·深处':'山','毒虫崖·深处':'山','龟背山·深处':'山','狮子岭·深处':'山','轰雷山·禁地·深处':'山','猴群石林·深处':'山','铁鳞坡·深处':'山','狗熊岭·深处':'山','黄金山·深处':'山','赤龙江':'水','黄龙江':'水','碧龙江':'水','黄龙江入海口':'水','江心大漩涡·尸皇芋顶天':'水','江心大漩涡·尸皇芋顶天·深处':'水','黄龙江入海口·深处':'水','大瀑布':'水','山溪瀑布':'水','地下溶洞·灵泉':'水','深潭·苦贝':'水','寒潭':'水','溪流分支':'水','渡口':'水','大瀑布·深处':'水','山溪瀑布·深处':'水','地下溶洞·灵泉·深处':'水','深潭·苦贝·深处':'水','寒潭深处':'水','溪流分支·深处':'水','浅滩':'水','草地':'平原','路':'平原','白骨原':'平原','豺狼领地':'平原','山鹿草甸':'平原','月兰花海':'平原','月兰花田':'平原','白骨原·深处':'平原','豺狼领地·深处':'平原','山鹿草甸·深处':'平原','月兰花海·深处':'平原','月兰花田·深处':'平原','竹林':'树林','竹林深处':'树林','黑棘林':'树林','野松林':'树林','月下竹林':'树林','刺棘林':'树林','黑棘林·深处':'树林','野松林·深处':'树林','月下竹林·深处':'树林','刺棘林·深处':'树林'};
+  var TREE_CAT={'铁家·万程山':'城池','商家·商家城':'城池','铁家·万程山·深处':'城池','商家·商家城·深处':'城池','乔家':'大寨','巴家':'大寨','武家·武仪山':'大寨','罗家·天蓝山':'大寨','影宗':'大寨','翼家':'大寨','蟾鸣山·贾家':'大寨','池家':'大寨','柴家·人烟山':'大寨','夏家':'大寨','羊家':'大寨','侯家':'大寨','柴家·人烟山·深处':'大寨','武家·武仪山·深处':'大寨','巴家·深处':'大寨','罗家·天蓝山·深处':'大寨','影宗·深处':'大寨','夏家·深处':'大寨','侯家·深处':'大寨','翼家·深处':'大寨','乔家·深处':'大寨','蟾鸣山·贾家·深处':'大寨','羊家·深处':'大寨','池家·深处':'大寨','青茅山':'小寨','寨墙':'小寨','寨门':'小寨','蛊室':'小寨','酒肆':'小寨','学堂':'小寨','演武广场':'小寨','客栈':'小寨','悬赏榜':'小寨','商铺':'小寨','家主阁':'小寨','东坡蜂箱':'小寨','花酒行商':'小寨','熊家聚材坊':'小寨','熊家酒场':'小寨','醉肆':'小寨','东坡养鱼鳞盘':'小寨','白家聚材坊':'小寨','后山瀑布':'小寨','花酒传承':'小寨','山岩':'山','凤凰山':'山','剑断山谷':'山','玄冥山':'山','西部群山':'山','黄果山':'山','百炼山':'山','百兽山':'山','花果山':'山','蜈蚣峡谷':'山','弑魂大凹地':'山','顽石滩':'山','悲风山脉':'山','栖凰顶':'山','云竹山脉':'山','紫竹山':'山','火炭山':'山','悬磁山·雷磁山':'山','腐臭烂泥山':'山','人烟山脉':'山','白骨山':'山','雷流山':'山','东南群山':'山','黄果山·深处':'山','玄冥山·深处':'山','悲风山脉·深处':'山','剑断山谷·深处':'山','百炼山·深处':'山','栖凰顶·深处':'山','人烟山脉·深处':'山','云竹山脉·深处':'山','凤凰山·深处':'山','西部群山·深处':'山','百兽山·深处':'山','白骨山·深处':'山','雷流山·深处':'山','花果山·深处':'山','紫竹山·深处':'山','火炭山·深处':'山','东南群山·深处':'山','悬磁山·雷磁山·深处':'山','腐臭烂泥山·深处':'山','蜈蚣峡谷·深处':'山','弑魂大凹地·深处':'山','顽石滩·深处':'山','赤炎坡':'山','毒虫崖':'山','龟背山':'山','狮子岭':'山','轰雷山·禁地':'山','猴群石林':'山','铁鳞坡':'山','熊领':'山','黄金山':'山','赤炎坡·深处':'山','毒虫崖·深处':'山','龟背山·深处':'山','狮子岭·深处':'山','轰雷山·禁地·深处':'山','猴群石林·深处':'山','铁鳞坡·深处':'山','熊领·深处':'山','黄金山·深处':'山','赤龙江':'水','黄龙江':'水','碧龙江':'水','黄龙江入海口':'水','江心大漩涡·尸皇芋顶天':'水','江心大漩涡·尸皇芋顶天·深处':'水','黄龙江入海口·深处':'水','大瀑布':'水','山溪瀑布':'水','地下溶洞·灵泉':'水','深潭·苦贝':'水','寒潭':'水','溪流分支':'水','渡口':'水','大瀑布·深处':'水','山溪瀑布·深处':'水','地下溶洞·灵泉·深处':'水','深潭·苦贝·深处':'水','寒潭深处':'水','溪流分支·深处':'水','浅滩':'水','草地':'平原','路':'平原','白骨原':'平原','豺狼领地':'平原','山鹿草甸':'平原','月兰花海':'平原','月兰花田':'平原','白骨原·深处':'平原','豺狼领地·深处':'平原','山鹿草甸·深处':'平原','月兰花海·深处':'平原','月兰花田·深处':'平原','竹林':'树林','竹林深处':'树林','黑棘林':'树林','野松林':'树林','月下竹林':'树林','刺棘林':'树林','黑棘林·深处':'树林','野松林·深处':'树林','月下竹林·深处':'树林','刺棘林·深处':'树林'};
   var TREE_KIND=['birch','pine','blossom','broad'];
   var TREE_DENS={'平原':0.11,'树林':0.19,'山':0.085};
   var TREE_CH=8, TREE_STEP=0.98, TREE_CL=7, TREE_SEED=20261218;
   var TREE_IMGS={}, TREE_SKIN='', TREE_LOADING=false, TREE_CACHE={};
   var TREE_BAN={'路':1,'桥':1,'渡口':1,'水岸':1,'浅滩':1};
+  /* 42M：江湾/水域点位在 CSS 层属 WATER 集合，但引擎 surfaceOf 把它们归 6（石地），
+     树层兜底误判成「平原」→ 树种进黄湾等水域格。这里按名字硬排 + 四邻水域辅助判定。
+     名单直接取自 qmSkinsRuntime 的 WATER 集合，不新造数值表。 */
+  var TREE_WATER={'赤龙江':1,'黄龙江':1,'碧龙江':1,'黄龙江入海口':1,
+    '江心大漩涡·尸皇芋顶天':1,'江心大漩涡·尸皇芋顶天·深处':1,'黄龙江入海口·深处':1,
+    '大瀑布':1,'山溪瀑布':1,'地下溶洞·灵泉':1,'深潭·苦贝':1,'寒潭':1,'溪流分支':1,
+    '大瀑布·深处':1,'山溪瀑布·深处':1,'地下溶洞·灵泉·深处':1,'深潭·苦贝·深处':1,
+    '寒潭·深处':1,'溪流分支·深处':1,'浅滩':1,'毒水瀑布':1,'毒水瀑布·深处':1,
+    '碧口':1,'深水':1,'碧湾':1,'江湾':1,'深潭':1,'黄口':1,'黄湾':1,'深淤':1,'江口':1,
+    '黄龙江支流':1,'水岸':1,'桥':1,'渡口':1,'路':1};
+  function treeWet(r,c){
+    var nm=pwName(r,c);
+    if(TREE_WATER[nm]||surface(r,c)===1)return true;
+    return false;
+  }
   /* 42K-2：用户纠正「火炭山这类不种」——焦裂/裸岩/碎石/骨/毒/雷/荒芜族点位排除；
      绿意山（凤凰山/云竹山脉/栖凰顶/义天山/百兽山/飞猴山/西部群山/东南群山等）仍种。
      名单按已认可点位语义整理，可随时增减，不新造数值表。 */
@@ -17985,7 +18233,7 @@ else boot();
     return false;
   }
   function treeCatOf(r,c,nm){
-    if(TREE_NO[nm])return null;
+    if(TREE_NO[nm]||TREE_WATER[nm])return null;   /* 42M：水域点位硬排 */
     var cat=TREE_CAT[nm];
     if(cat)return cat==='城池'||cat==='大寨'||cat==='小寨'||cat==='水'?null:cat;
     var sf=surface(r,c);
@@ -18003,7 +18251,7 @@ else boot();
     function fin(){
       if(--left>0)return;
       TREE_LOADING=false;TREE_IMGS=imgs;TREE_SKIN=cur;
-      if(TREE_WANT!==cur){treeLoad(TREE_WANT,function(){try{window.QM_GROUND.redrawAll();}catch(e){}});return;}
+      if(TREE_WANT!==cur){treeLoad(TREE_WANT,function(){try{abRedraw();}catch(e){}});return;}
       done&&done();
     }
     TREE_KIND.forEach(function(k){
@@ -18028,7 +18276,11 @@ else boot();
         var fc=(gc+0.14+abHash(gr,gc,TREE_SEED+907)*0.72)*TREE_STEP;
         if(fr<r1||fr>=r2||fc<c1||fc>=c2)continue;
         var R=Math.floor(fr),C=Math.floor(fc),nm=pwName(R,C);
-        if(TREE_BAN[nm]||treeNoBox(fr,fc))continue;
+        if(TREE_BAN[nm]||TREE_WATER[nm]||treeNoBox(fr,fc))continue;
+        /* 42M：树高 2~4 格会跨格，树根若在窄陆地/水中小块（≥2 个水邻）则跳过，
+           避免树冠压进江面；正常岸边（≤1 个水邻）仍保留草地树。 */
+        var wetN=(treeWet(R-1,C)?1:0)+(treeWet(R+1,C)?1:0)+(treeWet(R,C-1)?1:0)+(treeWet(R,C+1)?1:0);
+        if(wetN>=2)continue;
         var cat=treeCatOf(R,C,nm);if(!cat)continue;
         var cr=Math.floor(fr/TREE_CL),cc=Math.floor(fc/TREE_CL);
         var forest=abHash(cr,cc,TREE_SEED+1201)>0.70;
@@ -18115,6 +18367,74 @@ else boot();
   };
   /* [TREE_42K END] */
   /* [AB_VERIFY END] */
+  /* ── 42M：桥相接层（三瓦片 + 连通段算法）────────────────────────────
+     地图里每个渡江桥由 4 个「桥」格组成，中间夹 1 格江（例如 c248 的 r222-224 + r226，
+     r225 是黄龙江）→ 旧版逐格判走向，单格段被判成横桥，桥面断开且水底旧青绿。
+     这里把全图桥格按「同列/同行、间隔 ≤2 格」并成整段，段内补缺江格一并画桥面，
+     整段统一走向；三张瓦片 qm_bridge_h / _v / _end 四边严格无缝，连成一整条桥。
+     纯 canvas 视觉层，不改碰撞/寻路/渡口与桥机制、不改地图数据。 */
+  var BCACHE=null, BR_IMGS={}, BR_READY=false;
+  function bridgeLoad(){
+    if(BR_READY)return;
+    ['h','v','end'].forEach(function(k){var im=new Image();
+      im.onload=function(){BR_IMGS[k]=im;try{window.QM_GROUND.redrawAll();}catch(e){}};
+      im.src='qm_bridge_'+k+'.png';});
+    BR_READY=true;
+  }
+  function bridgeBuild(){
+    if(BCACHE)return BCACHE;
+    BCACHE={};
+    /* 42N：直接复用引擎算好的桥段集合，保证「画出来的桥」与「能走过去的格」严格同源 */
+    var E=window.E;
+    if(E&&E.bridgeSegments){var seg=E.bridgeSegments();for(var k0 in seg)BCACHE[k0]=seg[k0];return BCACHE;}
+    var W=window.E&&window.E.WORLD,g=W&&W.grid;if(!g)return BCACHE;
+    var bs=[];
+    for(var r=0;r<g.length;r++){var row=g[r]||[];for(var c=0;c<row.length;c++)if(row[c]==='桥')bs.push([r,c]);}
+    var used={};
+    function group(cells,vertical){
+      /* cells: 同列（纵）或同行（横）的桥格，按间隔 ≤2 合并成段 */
+      cells.sort(function(a,b){return (vertical?a[0]-b[0]:a[1]-b[1]);});
+      var segs=[],cur=[cells[0]];
+      for(var q=1;q<cells.length;q++){
+        var gap=vertical?cells[q][0]-cells[q-1][0]:cells[q][1]-cells[q-1][1];
+        if(gap<=2)cur.push(cells[q]);else{segs.push(cur);cur=[cells[q]];}
+      }
+      segs.push(cur);
+      segs.forEach(function(sg){
+        var a=sg[0],b=sg[sg.length-1];
+        var r0=vertical?a[0]:a[0], c0=vertical?a[1]:a[1];
+        var r1=vertical?b[0]:a[0], c1=vertical?a[1]:b[1];
+        used[a[0]+','+a[1]]=1;used[b[0]+','+b[1]]=1;
+        for(var rr=r0;rr<=r1;rr++)for(var cc=c0;cc<=c1;cc++){
+          var k=rr+','+cc;
+          if(BCACHE[k])return;
+          var end=vertical?(rr===r0||rr===r1):(cc===c0||cc===c1);
+          BCACHE[k]={dir:vertical?'v':'h',end:end};
+        }
+      });
+    }
+    var byCol={},byRow={};
+    bs.forEach(function(p){var k=p[0]+','+p[1];if(used[k])return;
+      (byCol[p[1]]=byCol[p[1]]||[]).push(p);});
+    for(var col in byCol)group(byCol[col],true);
+    /* 纵段已覆盖绝大多数；剩余未用桥格按行分横段（避免把纵段误并入横段） */
+    var rest=[];
+    bs.forEach(function(p){if(!BCACHE[p[0]+','+p[1]])rest.push(p);});
+    var byRow={};rest.forEach(function(p){(byRow[p[0]]=byRow[p[0]]||[]).push(p);});
+    for(var rw in byRow)group(byRow[rw],false);
+    return BCACHE;
+  }
+  function bridgeLayer(){
+    bridgeLoad();
+    var B=bridgeBuild(),stepX=BOX.cw+BOX.gapX,stepY=BOX.ch+BOX.gapY,ox=BOX.ox||0,oy=BOX.oy||0;
+    for(var k in B){
+      var p=k.split(','),r=+p[0],c=+p[1];
+      if(r<TOP.r-1||r>TOP.r+NR+1||c<TOP.c-1||c>TOP.c+N+1)continue;
+      var d=B[k],im=BR_IMGS[d.end?'end':d.dir];if(!im)continue;
+      var x=ox+(c-TOP.c)*stepX,y=oy+(r-TOP.r)*stepY;
+      try{ctx.drawImage(im,0,0,im.width,im.height,x-0.5,y-0.5,BOX.cw+1,BOX.ch+1);}catch(e){}
+    }
+  }
   function redrawAll(){                        /* 整屏铺草一次 + 逐格五层（地表→边→墙→路） */
     if(!layout()||!view())return 0;
     buildSurfCache();
@@ -18125,6 +18445,7 @@ else boot();
     grassLayer();                              /* 第 5 轮：基底 + 分层撒草（纯视觉层，排在逐格之后） */
     for(var i2=0;i2<NR;i2++)for(var j2=0;j2<N;j2++){ bleedAt(i2,j2,TOP.r+i2,TOP.c+j2); }
     abLayer();                                 /* [AB_VERIFY] A 方案：整块底图 + 连续坐标语义散点 */
+    bridgeLayer();                             /* 42M：桥相接层（压住点位底图，不被树层盖） */
     treeLayer();                               /* [TREE_42K] 算法种树层（纯视觉，最后压） */
     return n;
   }
@@ -20824,18 +21145,35 @@ else boot();
   /* v0.5.25：光提醒不够 —— 玩家常一整天不重开，于是「新版本」永远写着却始终跑老代码，
      表现出来就是「明明修了还是老毛病」。这里在**不在战斗中**时给 3 秒倒计时自动换上，
      战斗中则每 5 秒探一次，打完自动换；玩家点过「稍后」就不再自动执行。 */
-  var autoT=null;
+  var autoT=null, nativeT=null;
   function inFight(){ try{var m=window.me; return !!(m&&(m.fight||m.spar));}catch(e){return false;} }
+  /* v0.6.3：三段语义版本比较（与原生 patchNum 同口径），避免把更旧的服务端版本当新版 */
+  function verNum(v){
+    var m=String(v||'').match(/(\d+)\.(\d+)\.(\d+)/);
+    return m?(+m[1])*100000000+(+m[2])*10000+(+m[3]):-1;
+  }
   function autoSync(){
     if(!cur)return;
     if(inFight()){ autoT=setTimeout(autoSync,5000); return; }
     try{ var t=document.getElementById('qmUpdTxt');
       if(t)t.innerHTML='正在同步新版本 <b>'+cur+'</b> …'; }catch(e){}
+    /* v0.6.3（待办 2）：原生壳有热更通道时不要自己 reload。checkHotfix 下完包会自己
+       reload，两边抢 reload 会连出两三次「正在同步新版本」，且下包途中重载仍拿旧前端。
+       调一次原生检查；若 6 秒内没发生 reload（例如本次只更新服务端文件、没有热更包），
+       再兜底自己 reload 一次。 */
+    if(window.QMApp&&window.QMApp.checkHotfix){
+      try{ window.QMApp.checkHotfix(); }catch(e){}
+      try{ if(nativeT)clearTimeout(nativeT);
+        nativeT=setTimeout(function(){try{location.reload();}catch(e){}},6000); }catch(e){}
+      return;
+    }
     try{ location.reload(); }catch(e){}
   }
   function notify(v){
     v=String(v||'');
-    if(!v||v===mine)return false;
+    /* v0.6.3：只在服务端版本「高于」当前时提示。旧版 v!==mine 把滞后的服务端版本
+       误当新版本，3 秒 reload 一次 → 反复回登录界面（v0.6.1 线上事故）。 */
+    if(!v||verNum(v)<=verNum(mine))return false;
     if(v===seen())return false;                 /* 玩家点过「稍后」的这版不再提 */
     cur=v;
     try{
@@ -20847,12 +21185,12 @@ else boot();
     try{ if(autoT)clearTimeout(autoT); autoT=setTimeout(autoSync,3000); }catch(e){}
     return true;
   }
-  window.QM_UPD={mine:mine,notify:notify,seen:seen,dismiss:function(){setSeen(cur);if(bar)bar.style.display='none';}};
+  window.QM_UPD={mine:mine,notify:notify,seen:seen,verNum:verNum,dismiss:function(){setSeen(cur);if(bar)bar.style.display='none';}};
   /* ① 服务端 build 消息：包在基线 qmBuildCheck 链最外层 */
   try{
     var prev=window.qmBuildCheck;
     window.qmBuildCheck=function(m){
-      try{ if(m&&m.build_id&&String(m.build_id)!==mine)notify(m.build_id); }catch(e){}
+      try{ if(m&&m.build_id)notify(m.build_id); }catch(e){}
       return prev?prev.apply(this,arguments):undefined;
     };
   }catch(e){}
@@ -20876,8 +21214,8 @@ else boot();
   var FIXED={ '驭兽蛊':'1~5转', '奴隶蛊':'1~5转', '书虫':'1~3转' };
   var R={};
   for(var k in FIXED) R[k]=FIXED[k];
-  function patch(){
-    var grid=document.getElementById('codexGrid'); if(!grid) return;
+  function patch(root){
+    var grid=root||document.getElementById('codexGrid'); if(!grid) return;
     var cards=grid.querySelectorAll('.gcard');
     for(var i=0;i<cards.length;i++){
       var d=cards[i], nm=d.querySelector('.cx-n'), meta=d.querySelector('.cx-meta');
@@ -20890,6 +21228,8 @@ else boot();
       meta.setAttribute('data-qmr','1');
     }
   }
+  /* 图鉴分批渲染后，由 renderCodex 在每批插入后显式调用，保证后续批次也带上分转标注 */
+  window.QM_CODEX_PATCH_CARDS=patch;
   var _rc=window.renderCodex;
   if(typeof _rc==='function'){
     window.renderCodex=function(m){
@@ -21502,12 +21842,59 @@ try{
   if (window.QMNS && window.QMNS.ver) return;
   var NS = window.QMNS = { ver: '1.1' };
   var SWALLOW = { 残魂: 1, 魂引香: 1, 残魄: 5, 魂光露: 10, 魂丝: 20, 魂晶: 50, 月魂露: 300, 梦魂絮: 400, 魂核: 500, 星魂晶: 800, 血魂砂: 1200, 上古魂晶: 2000 };
-  var BUILD = [['灵田', 1], ['蛊屋', 2], ['兽栏', 2]];
+  // Task #3：建筑目录 / 数值一律服务端下发（window.cfg.apertureBuilds），客户端不内置
+  function builds() { return (window.cfg && Array.isArray(window.cfg.apertureBuilds)) ? window.cfg.apertureBuilds : []; }
+  function sixCfg() { return (window.cfg && window.cfg.six) || {}; }
+  function sixHint() {
+    var s = String((((sixCfg().炼道大阵 || {}).站位校验 || {}).不满足处理) || ''), m = s.match(/「([^」]+)」/);
+    return m ? m[1] : '须先入仙窍并站到炼道大阵格上发起合炼才有加成';
+  }
   function me() { return window.me || {}; }
   function send(o) { try { if (typeof window.send === 'function') window.send(o); } catch (e) {} }
   function el(tag, cls, html) { var d = document.createElement(tag); if (cls) d.className = cls; if (html != null) d.innerHTML = html; return d; }
   function fmt(n) { return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function pct(x) { return Math.round((Number(x) || 0) * 100) + '%'; }
+
+  /* ---------- v0.6.3：参数表副本（唯一权威源的同步件）；展示数值一律从 P 读 ---------- */
+  window.QI_PARAMS = window.QI_PARAMS || null;
+  try { var _qv0 = localStorage.getItem('qm_qi_params_ver'); if (_qv0) window.QI_PARAM_VERSION = _qv0; } catch (e) {}
+  function qip(path) {
+    var v = window.QI_PARAMS, ks = String(path).split('.');
+    for (var i = 0; i < ks.length; i++) { if (!v || !(ks[i] in v)) return undefined; v = v[ks[i]]; }
+    return v;
+  }
+  function qin(v) { var x = Number(v); return isFinite(x) ? x : 0; }
+  function qiLoad() {
+    var ver = '';
+    try { ver = localStorage.getItem('qm_qi_params_ver') || ''; } catch (e) {}
+    return fetch('升仙与流派_参数表.json', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) {
+        var nv = (d && d.版本) ? String(d.版本) : '';
+        if (nv && nv !== ver) {
+          try { localStorage.setItem('qm_qi_params_' + nv, JSON.stringify(d)); localStorage.setItem('qm_qi_params_ver', nv); } catch (e2) {}
+        } else if (!ver && nv) { try { localStorage.setItem('qm_qi_params_ver', nv); } catch (e3) {} }
+        window.QI_PARAMS = d; window.QI_PARAM_VERSION = nv;
+        if (NS.view) NS.render();
+        return d;
+      })
+      .catch(function () {
+        var cached = null;
+        try { cached = JSON.parse(localStorage.getItem('qm_qi_params_' + ver) || 'null'); } catch (e4) {}
+        if (cached) { window.QI_PARAMS = cached; window.QI_PARAM_VERSION = ver; if (NS.view) NS.render(); }
+        return cached;
+      });
+  }
+  qiLoad();
+  // 版本握手：不一致以服务端为准，并提示热更
+  var _qiOldBuild = window.qmBuildCheck;
+  window.qmBuildCheck = function (m) {
+    if (_qiOldBuild) _qiOldBuild(m);
+    if (m && m.qi_param_version && window.QI_PARAM_VERSION && m.qi_param_version !== window.QI_PARAM_VERSION) {
+      if (window.qmBuildWarn) window.qmBuildWarn('升仙参数表版本不同步：客户端 ' + window.QI_PARAM_VERSION +
+        ' / 服务端 ' + m.qi_param_version + ' —— 请热更，裁决以服务端为准');
+    }
+  };
 
   /* ---------- 样式 ---------- */
   var st = document.createElement('style'); st.id = 'qmns-style';
@@ -21527,10 +21914,23 @@ try{
     '#qmns-panel button.b{background:#3a2c1a;border:1px solid #8a6d3b;color:#f3d9a4;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:12px}',
     '#qmns-panel button.b:hover{background:#4d3a22}',
     '#qmns-panel button.b:disabled{opacity:.4;cursor:not-allowed}',
+    '#qmns-panel input.qmi{width:100%;box-sizing:border-box;margin-top:4px;background:#15100c;border:1px solid #6a5231;border-radius:5px;color:#f3d9a4;padding:5px 7px;font-size:12px}',
+    '#qmns-panel label.qml{display:block;margin:6px 0;color:#d8c7a4}',
+    '#qmns-panel .bht-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}',
+    '#qmns-panel .bht-col{min-width:0;border:1px solid #4a3a22;border-radius:6px;padding:6px;background:#1b1510}',
+    '#qmns-panel .bht-row{display:flex;justify-content:space-between;gap:4px;align-items:center;border-bottom:1px dashed #3a2d1c;padding:3px 0;font-size:12px}',
+    '#qmns-panel .bht-row button{font-size:11px;padding:2px 7px}',
+    '@media(max-width:620px){#qmns-panel .bht-grid{grid-template-columns:1fr}}',
     '#qmns-bar{display:inline-block;width:150px;height:10px;background:#3a2c1a;border-radius:5px;vertical-align:middle;margin:0 6px;overflow:hidden}',
     '#qmns-bar i{display:block;height:100%}',
     '#qmns-apex-canvas{display:block;margin:6px auto;background:#111;border:1px solid #5b4627;image-rendering:pixelated;touch-action:manipulation}',
-    '#qmns-banner{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:9996;background:rgba(30,24,18,.92);color:#f3d9a4;border:1px solid #8a6d3b;border-radius:8px;padding:6px 14px;font-size:13px;display:none}'
+    '#qmns-banner{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:9996;background:rgba(30,24,18,.92);color:#f3d9a4;border:1px solid #8a6d3b;border-radius:8px;padding:6px 14px;font-size:13px;display:none}',
+    '#qmns-qi-canvas{display:block;width:100%;height:230px;background:linear-gradient(180deg,#0b1622 0%,#16242b 62%,#2b2317 100%);border:1px solid #5b4627;border-radius:6px;touch-action:manipulation;cursor:crosshair}',
+    '#qmns-qi-hud .l{display:flex;align-items:center;gap:6px;margin:3px 0}',
+    '#qmns-qi-hud .l span:first-child{width:3.6em;color:#d8c7a4}',
+    '#qmns-qi-hud .l b{min-width:5em;text-align:right}',
+    '#qmns-qi-foot{margin-top:6px;font-size:12px;color:#d8c7a4;line-height:1.7}',
+    '#qmns-qi-foot .warn{color:#ff8a80}'
   ].join('');
   document.head.appendChild(st);
 
@@ -21538,7 +21938,9 @@ try{
   var fab = el('div'); fab.id = 'qmns-fab';
   var b0 = el('button', '', '魂'); b0.title = '魂魄（属性 · 魂形态 · 吞魂材）'; b0.onclick = function () { NS.open('soul'); }; fab.appendChild(b0);
   var b1 = el('button', '', '仙'); b1.title = '升仙（五转巅峰 → 六转）'; b1.onclick = function () { NS.open('ascend'); }; fab.appendChild(b1);
-  var b2 = el('button', '', '窍'); b2.title = '仙窍小地图'; b2.onclick = function () { NS.open('apex'); }; fab.appendChild(b2); document.body.appendChild(fab);
+  var b2 = el('button', '', '窍'); b2.title = '仙窍小地图'; b2.onclick = function () { NS.open('apex'); }; fab.appendChild(b2);
+  var b3 = el('button', '', '管'); b3.title = '管家（按月自动种植 / 收集）'; b3.onclick = function () { NS.open('steward'); }; fab.appendChild(b3);
+  var b4 = el('button', '', '黄'); b4.title = '宝黄天（仙材交易市场）'; b4.onclick = function () { NS.open('bht'); }; fab.appendChild(b4); document.body.appendChild(fab);
   var mask = el('div'); mask.id = 'qmns-mask'; mask.className = 'hide';
   var panel = el('div'); panel.id = 'qmns-panel';
   var hd = el('div', 'hd'); var hdt = el('span', '', '魂魄'); var hdx = el('button', '', '×');
@@ -21548,8 +21950,8 @@ try{
   NS.view = '';
   var banTimer = null;
   NS.toast = function (t) { banner.textContent = t; banner.style.display = 'block'; clearTimeout(banTimer); banTimer = setTimeout(function () { banner.style.display = 'none'; }, 2800); };
-  hdx.onclick = function () { mask.className = 'hide'; NS.view = ''; };
-  mask.onclick = function (e) { if (e.target === mask) { mask.className = 'hide'; NS.view = ''; } };
+  hdx.onclick = function () { NS.stopQiAnim && NS.stopQiAnim(); mask.className = 'hide'; NS.view = ''; };
+  mask.onclick = function (e) { if (e.target === mask) { NS.stopQiAnim && NS.stopQiAnim(); mask.className = 'hide'; NS.view = ''; } };
 
   /* ---------- 仙窍本地地图生成（与服务端 apexLayout 同算法） ---------- */
   function apexHash(seed, i, j) { var h = ((seed | 0) ^ Math.imul(i | 0, 374761393) ^ Math.imul(j | 0, 668265263)) >>> 0; h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
@@ -21593,6 +21995,7 @@ try{
   };
   var COLOR = { 平: '#cfe3a5', 林: '#7fb069', 水: '#7ec8e3', 山: '#9aa0a6', 矿: '#f2c14e' };
   var BCOLOR = { 灵田: '#8fd14f', 蛊屋: '#b08968', 兽栏: '#c98d5a' };
+  function arrayKey() { var b = (sixCfg().炼道大阵 || {}).建筑 || {}; return b.键 || ''; }
 
   NS.drawMap = function (cv, ap) {
     if (!ap) return;
@@ -21607,11 +22010,16 @@ try{
       ctx.fillRect(c * cs, r * cs, cs, cs);
     }
     // 建筑
+    var AKEY = arrayKey();
     (ap.建筑 || []).forEach(function (b) {
-      ctx.fillStyle = BCOLOR[b.键] || '#ddd'; ctx.globalAlpha = 0.92;
+      var isArray = !!(AKEY && b.键 === AKEY);
+      ctx.fillStyle = isArray ? '#8e5fd0' : (BCOLOR[b.键] || '#ddd'); ctx.globalAlpha = isArray ? 0.86 : 0.92;
       ctx.fillRect(b.列 * cs, b.行 * cs, (b.宽 || 1) * cs, (b.高 || 1) * cs);
-      ctx.globalAlpha = 1; ctx.strokeStyle = '#3d2a12'; ctx.lineWidth = 1;
+      ctx.globalAlpha = 1; ctx.strokeStyle = isArray ? '#f7d774' : '#3d2a12'; ctx.lineWidth = isArray ? 2 : 1;
       ctx.strokeRect(b.列 * cs + .5, b.行 * cs + .5, (b.宽 || 1) * cs - 1, (b.高 || 1) * cs - 1);
+      if (isArray && cs >= 9) { ctx.fillStyle = '#fff3c4'; ctx.font = 'bold ' + Math.max(8, cs) + 'px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('阵', (b.列 + (b.宽 || 1) / 2) * cs, (b.行 + (b.高 || 1) / 2) * cs); }
     });
     // 灵田成熟点
     var day = (window.cfg && window.cfg.days) || 0;
@@ -21622,7 +22030,8 @@ try{
     // 玩家
     var pos = ap.位置 || { 行: 0, 列: 0 };
     ctx.fillStyle = '#e53935'; ctx.beginPath(); ctx.arc((pos.列 + 0.5) * cs, (pos.行 + 0.5) * cs, Math.max(3, cs * 0.42), 0, 6.283); ctx.fill();
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.strokeStyle = (ap.炼道大阵 && ap.炼道大阵.命中) ? '#f7d774' : '#fff';
+    ctx.lineWidth = (ap.炼道大阵 && ap.炼道大阵.命中) ? 3 : 1.5; ctx.stroke();
     return cs;
   };
 
@@ -21678,21 +22087,29 @@ try{
     if (!a) h += '<div class="dim">（快照未带升仙数据）</div>';
     else if (a.步 === 0) {
       var pre = a.前置 || {};
-      h += '<div>人气 <b>' + fmt(a.人气) + '</b> / ' + ((pre && pre.人气阈值) || 110) + '</div>';
+      h += '<div>锁定人气预览 <b>' + (a.人气 != null ? Number(a.人气).toFixed(qin(qip('人气.上限显示小数位'))) : '—') +
+        '</b> / ' + (qip('人气.上限') != null ? qip('人气.上限') : '—') + ' · 人气高低只决定福地品质，无升仙门槛</div>';
       if (pre.miss && pre.miss.length) h += '<div style="color:#ffb74d">未满：' + pre.miss.join('；') + '</div>';
       else h += '<div style="color:#9ccc65">前置已满，可【碎窍】</div>';
       h += '<div class="dim">升仙三步（原著）：碎窍（不可逆）→ 纳气（天地人三气平衡）→ 放蛊（本命蛊投入三色气团凝仙窍）→ 师法自然（向天地问道一次）</div>';
       h += '<div class="row"><button class="b" data-act="suixiao" style="border-color:#c62828;color:#ff8a80">碎窍（不可逆：真元清零、空窍清空）</button></div>';
     } else if (a.步 === 2) {
-      var g = a.纳气 || {}, bw = a.带宽 || 5;
-      h += '<div>纳气配平：三气都 <b>≥ 50</b> 且极差 <b>≤ 带宽 ' + bw + '</b> 即平衡，可放蛊</div>';
-      ['天气', '地气', '人气'].forEach(function (k) {
-        h += '<div>' + k + bar(g[k], k === '天气' ? '#81d4fa' : k === '地气' ? '#a1887f' : '#ffb74d') + ' <b>' + (g[k] || 0) + '</b>/100 <button class="b" data-gas="' + k + '">纳' + k + '（+1~3）</button></div>';
-      });
-      h += '<div class="dim">极差 ' + (a.极差 != null ? a.极差 : '—') + ' · 均量 ' + (a.均量 != null ? a.均量 : '—') + ' · 现在放蛊预估：<b>' + (a.预估 || '—') + '福地</b>（三气纳得越多，福地越高等）</div>';
-      h += '<div class="dim" style="color:#ffb74d">失衡三类（原著）：人气过重 → 自爆；天气过多 → 消融成空；地气过浓 → 化石窒息。任一气到 100 或极差 > 42 即失衡：重伤 + 35% 身死，三气清零重来</div>';
+      // v0.6.3：步 2 = 三气空域小游戏；气值按服务端快照刷新，客户端不自行衰减
+      var g = a.小游戏;
+      if (!g) { h += '<div class="dim">空域开局中……</div></div>'; body.innerHTML = h; return; }
+      if (document.getElementById('qmns-qi-canvas')) { NS.updateQiHud(g); return; }
+      h += '<div class="dim">点击下落气团追平人气；天地二气持续衰减，人气锁定不可增减。可随时提前结算，时限到自动结算。</div>';
+      h += '<div id="qmns-qi-hud"></div><canvas id="qmns-qi-canvas"></canvas><div id="qmns-qi-foot"></div>';
+      h += '<div class="row"><button class="b" data-act="settle" style="border-color:#c62828;color:#ff8a80">提前结算（不可撤销）</button></div>';
+      h += '</div>';
+      body.innerHTML = h;
+      NS.startQiAnim(g);
+      return;
     } else if (a.步 === 3) {
-      h += '<div style="color:#9ccc65">三气平衡！可【放蛊】凝仙窍 · 预估 <b>' + (a.预估 || '—') + '福地</b>（人气 ' + fmt(a.人气) + ' · 纳气均量 ' + (a.均量 != null ? a.均量 : '—') + '）</div>';
+      var _res = a.小游戏 && a.小游戏.结果;
+      h += '<div style="color:#9ccc65">三气已结算 · 判定 <b>' + (a.品质 || (_res && _res.品质) || '—') +
+        '</b>（人气档 ' + (_res ? _res.人气档 : '—') + ' / 差距档 ' + (_res ? _res.差距档 : '—') +
+        '，取低 ' + (_res ? _res.品质档 : '—') + '）· 可【放蛊】凝仙窍</div>';
       h += '<div class="dim">放蛊（原著）：将本命蛊【' + (m.benming || '无') + '】直接投入混元三色气团 → 三色气团爆炸（不破不立，死中再生）→ 凡窍已碎、仙窍生成</div>';
       h += '<div class="row"><button class="b" data-act="fanggu" style="border-color:#7e57c2">放蛊（本命蛊：' + (m.benming || '无') + '）</button></div>';
     } else if (a.步 === 4) {
@@ -21728,18 +22145,37 @@ try{
     h += '<div class="dim">仙元 ' + fmt(ap.仙元) + '/' + fmt(ap.仙元上限) + ' · 上月 +' + (ap.账本 && ap.账本.上月 || 0) + '（月结 ' + ((ap.月产仙元 || []).join('~') || '—') + ' 颗/月，下次 ' + (ap.下次结算天 != null ? ap.下次结算天 : '—') + ' 日后）· 位置 (' + ap.位置.行 + ',' + ap.位置.列 + ')</div>';
     var xr = ap.仙元石比 || 1, xrF = ({ 1: '1', 2: '0.5', 4: '0.25', 8: '0.125' })[xr] || ('1/' + xr), xyn = ap.仙元名 || '青提仙元';
     h += '<div class="dim">仙元石 <b>' + fmt(ap.仙元石 || 0) + '</b> 颗 · 当前比例：1 颗' + xyn + ' → ' + xr + ' 颗仙元石（1 颗仙元石 = ' + xrF + ' 颗' + xyn + '；六转青提 1:1，转数越高比例越高：七转 1→2、八转 1→4、九转 1→8；凝结与吸收同比例）· 地图在本地按 seed 生成并缓存</div>';
+    var _arrv = ap.炼道大阵 || {};
+    h += '<div class="dim">炼道大阵：' + (_arrv.命中
+      ? ('<b style="color:#f7d774">已站位 · 合炼加成 +' + (_arrv.百分点 || 0) + '%（' + esc(_arrv.品级 || '') + '福地）</b>')
+      : ('未享加成 · ' + esc(sixHint()))) + '</div>';
     h += '<canvas id="qmns-apex-canvas"></canvas>';
     h += '<div class="row">';
     h += '<button class="b" data-ap="mine">挖矿（站矿脉格，每格一次性）</button>';
     h += '<button class="b" data-ap="condense">凝结仙元石（1 仙元 → ' + (ap.仙元石比 || 1) + ' 石）</button>';
     h += '<button class="b" data-ap="absorb">吸收仙元石（' + (ap.仙元石比 || 1) + ' 石 → 1 仙元）</button>';
-    BUILD.forEach(function (b) { h += '<button class="b" data-build="' + b[0] + '">立' + b[0] + '（' + b[1] + ' 仙元 · 2×2/1×1）</button>'; });
+    builds().forEach(function (b) { h += '<button class="b" data-build="' + esc(b.键) + '">立' + esc(b.名 || b.键) +
+      '（' + fmt(b.耗仙元) + ' 仙元 · ' + (b.占地 || []).join('×') + '）</button>'; });
     h += '<button class="b" data-ap="plant">播胎魂草（1 仙元）</button>';
     h += '<button class="b" data-ap="gather">收灵田</button>';
     h += '<button class="b" data-ap="release">放兽（放入兽栏）</button>';
     h += '<button class="b" data-ap="hunt">猎荒兽（六转挑战）</button>';
     h += '<button class="b" data-ap="leave">退出仙窍</button>';
     h += '</div><div class="dim">行走：点相邻格，或按 W/A/S/D / 方向键（每次 1 格，服务端同步位置）</div></div>';
+    // v0.6.3：流派境界常驻显示，来自快照 schoolExp / 学派；阈值从参数表读
+    var sx = me().学派 || {}, SH = (window.QI_PARAMS || {})['流派'] || {};
+    if (sx.名) {
+      var realms = SH.境界序列 || [], need = SH.升级需求 || {}, ri = realms.indexOf(sx.境界);
+      var nxt = realms[ri + 1], th = nxt ? need[sx.境界 + '→' + nxt] : null;
+      var asc = !!(me().ascended || me().aperture);
+      var capped = !asc && sx.境界 === SH.升仙前封顶境界 && qin(sx.exp) >= qin(SH.升仙前经验上限);
+      h += '<div class="sec"><h4>流派境界 · ' + sx.名 + '</h4>';
+      h += '<div>当前境界 <b>' + (sx.境界 || '—') + '</b> · 累计经验 <b>' + fmt(sx.exp) + '</b></div>';
+      h += '<div>下一级 ' + (nxt || '已至顶') + (th != null ? '（' + fmt(th) + '）' : '') + ' ' +
+        bar(th ? Math.min(100, qin(sx.exp) / qin(th) * 100) : 100, '#e8c46a') + '</div>';
+      if (capped) h += '<div style="color:#ffb74d">' + ((SH.显示 || {}).封顶提示 || '升仙前封顶（升仙后可继续累积）') + '</div>';
+      h += '</div>';
+    }
     body.innerHTML = h;
     var cv = document.getElementById('qmns-apex-canvas');
     NS.cs = NS.drawMap(cv, ap);
@@ -21758,10 +22194,204 @@ try{
   };
   NS.redraw = function () { var cv = document.getElementById('qmns-apex-canvas'); if (cv && me().aperture) NS.cs = NS.drawMap(cv, me().aperture); };
 
+  /* ---------- v0.6.3 三气空域：气团确定性序列与服务端 qiBlobOf 逐字同算法 ---------- */
+  var qiAnim = null;
+  function qiHash(seed, idx, salt) {
+    var h = ((seed | 0) ^ Math.imul(idx | 0, 374761393) ^ Math.imul(salt | 0, 668265263)) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+  function qiBlobOf(seed, idx) {
+    var w = qip('三气小游戏.气团.生成权重') || {}, wt = qin(w.天气), wd = qin(w.地气), total = wt + wd;
+    var t = total > 0 ? qiHash(seed, idx, 1) * total : 0;
+    return { idx: idx, type: t < wt ? '天气' : '地气', x: qiHash(seed, idx, 2),
+      spawnMs: idx * qin(qip('三气小游戏.气团.生成间隔毫秒')) };
+  }
+  function qiGapTier(gap) {
+    var rows = qip('差距判定.档位表') || [];
+    for (var i = 0; i < rows.length; i++)
+      if (rows[i].差距上限含 == null || gap <= qin(rows[i].差距上限含)) return qin(rows[i].档);
+    return 0;
+  }
+  function qiRenqiTier(rq) {
+    var rows = qip('人气档判定.档位表') || [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i], ok = true;
+      if (r.下限 != null) ok = ok && (r.下限开区间 ? rq > qin(r.下限) : rq >= qin(r.下限));
+      if (r.上限 != null) ok = ok && (r.上限开区间 ? rq < qin(r.上限) : rq <= qin(r.上限));
+      if (ok) return qin(r.档);
+    }
+    return 0;
+  }
+  NS.stopQiAnim = function () {
+    if (qiAnim) { cancelAnimationFrame(qiAnim); qiAnim = null; }
+    NS.qiVisible = [];
+    var cv = document.getElementById('qmns-qi-canvas'); if (cv) cv.onclick = null;
+  };
+  NS.startQiAnim = function (g) {
+    NS.stopQiAnim();
+    var cv = document.getElementById('qmns-qi-canvas'); if (!cv) return;
+    var ctx = cv.getContext('2d');
+    NS.qiOff = qin(g.起刻); NS.qiSeed = qin(g.seed);
+    var q = (window.QI_PARAMS || {})['三气小游戏'] || {}, gc = q.气团 || {};
+    var fall = qin(gc.下落时长毫秒), interval = Math.max(1, qin(gc.生成间隔毫秒)), cap = qin(gc.同屏上限);
+    function frame() {
+      if (!document.getElementById('qmns-qi-canvas')) { qiAnim = null; return; }
+      var m = me(), a = m && m.ascend, gg = a && a.小游戏;
+      if (!gg || (Number(a.步) || 0) !== 2 || gg.结算) { NS.stopQiAnim(); return; }
+      var el = Date.now() - NS.qiOff;
+      var w = cv.clientWidth || 600, h = cv.clientHeight || 230, dpr = window.devicePixelRatio || 1;
+      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+        cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(180,200,220,.10)'; ctx.lineWidth = 1;
+      for (var gx = 0; gx <= w; gx += Math.round(w / 12)) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke(); }
+      // 人气水位线：天地二气要追平这条线
+      var lineY = h - Math.min(1, qin(gg.人气锁定) / Math.max(1, qin(gc.气值上限))) * h;
+      ctx.strokeStyle = 'rgba(255,220,120,.55)'; ctx.setLineDash([5, 5]);
+      ctx.beginPath(); ctx.moveTo(0, lineY); ctx.lineTo(w, lineY); ctx.stroke(); ctx.setLineDash([]);
+      var maxIdx = Math.floor(el / interval), aliveMax = Math.min(cap, Math.ceil(fall / interval));
+      var vis = [];
+      for (var i = Math.max(1, maxIdx - aliveMax + 1); i <= maxIdx; i++) {
+        var b = qiBlobOf(NS.qiSeed, i), age = el - b.spawnMs;
+        if (age < 0 || age > fall) continue;
+        var x = b.x * (w - 36) + 18, y = (age / fall) * h;
+        var sky = b.type === '天气', r = Math.max(10, Math.min(w, h) * 0.055);
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = sky ? 'rgba(105,190,240,.85)' : 'rgba(186,146,102,.88)';
+        ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = sky ? '#d6f0ff' : '#f0d9ad'; ctx.stroke();
+        ctx.fillStyle = '#10161c'; ctx.font = 'bold ' + Math.round(r * 1.05) + 'px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(sky ? '天' : '地', x, y);   // 色盲可辨：除颜色外还有文字
+        vis.push({ idx: b.idx, x: x / w, y: y / h });
+      }
+      NS.qiVisible = vis;
+      NS.updateQiHud(gg, el);
+      qiAnim = requestAnimationFrame(frame);
+    }
+    cv.onclick = function (e) {
+      var rc = cv.getBoundingClientRect();
+      var x = (e.clientX - rc.left) / rc.width, y = (e.clientY - rc.top) / rc.height;
+      var best = null, bd = 1e9;
+      (NS.qiVisible || []).forEach(function (b) {
+        var dd = (b.x - x) * (b.x - x) + (b.y - y) * (b.y - y);
+        if (dd < bd) { bd = dd; best = b; }
+      });
+      if (best && bd < 0.01) send({ type: 'ascend_step', op: '点气团', idx: best.idx });
+    };
+    frame();
+  };
+  NS.updateQiHud = function (gg, el) {
+    gg = gg || ((me().ascend || {}).小游戏); if (!gg) return;
+    var hud = document.getElementById('qmns-qi-hud'), foot = document.getElementById('qmns-qi-foot');
+    if (!hud || !foot) return;
+    var q = (window.QI_PARAMS || {})['三气小游戏'] || {}, gc = q.气团 || {}, dc = q.衰减 || {};
+    var gv = gg.气值 || {}, rq = qin(gg.人气锁定), w = qin(gv.天气), d = qin(gv.地气);
+    var top = Math.max(1, qin(gc.气值上限)), dig = qin(qip('人气.上限显示小数位'));
+    var gap = Math.max(w, d, rq) - Math.min(w, d, rq);
+    var gt = qiGapTier(gap), rt = qiRenqiTier(rq);
+    var quality = (qip('品质判定.映射') || {})[String(Math.min(gt, rt))] || '—';
+    var remain = Math.max(0, qin(q.时限秒) - Math.floor((el == null ? Date.now() - qin(gg.起刻) : el) / 1000));
+    var t0 = (qip('人气档判定.档位表') || []).filter(function (r) { return qin(r.档) === 0; })[0];
+    var failLine = t0 && t0.上限 != null ? qin(t0.上限) : null;
+    hud.innerHTML =
+      '<div class="l"><span>天气</span>' + bar(Math.min(100, w / top * 100), '#81d4fa') + '<b>' + w.toFixed(dig) + '</b></div>' +
+      '<div class="l"><span>地气</span>' + bar(Math.min(100, d / top * 100), '#a1887f') + '<b>' + d.toFixed(dig) + '</b></div>' +
+      '<div class="l"><span>人气</span>' + bar(Math.min(100, rq / top * 100), '#ffb74d') + '<b>' + rq.toFixed(dig) + ' 🔒</b></div>';
+    foot.innerHTML = '差距 <b>' + gap.toFixed(dig) + '</b> · 差距档 ' + gt + ' · 人气档 ' + rt +
+      ' · 当前品质 <b>' + quality + '</b> · 倒计时 <b>' + remain + 's</b>' +
+      ' · 衰减 ' + qin(dc.每Tick扣减) + ' / ' + (qin(dc.结算间隔毫秒) / 1000) + 's' +
+      (failLine != null && rq < failLine ? ' · <span class="warn">失败风险：人气低于 ' + failLine + '</span>' : '');
+  };
+
+  /* ---------- Task #4：宝黄天面板（系统挂牌 / 玩家挂单；数值全部读服务端快照） ---------- */
+  function renderBht() {
+    var ap = me().aperture;
+    if (!ap) { body.innerHTML = '<div class="sec">你还没有仙窍（宝黄天须六转升仙且在窍内）</div>'; return; }
+    var v = me().bht || {}, ranges = v.价格区间 || {};
+    var sys = v.系统挂牌 || [], list = v.玩家挂单 || [], my = v.我的挂单 || [], cd = v.下架冷却 || {};
+    var h = '<div class="sec"><h4>宝黄天 · 仙材交易市场</h4>';
+    h += '<div class="dim">距下次刷新 <b>' + fmt(v.下次刷新天) + '</b> 游戏天 · 仙元石 <b>' + fmt(v.仙元石) +
+      '</b> · 系统挂牌与玩家挂单共享每档月购买上限 · 天庭流通已关闭</div>';
+    h += '<div class="row"><button class="b" data-bhtact="query">刷新查询</button>' +
+      '<button class="b" data-bhtact="my">我的挂单 / 保底计数</button></div></div>';
+    h += '<div class="bht-grid"><div class="bht-col"><h4>系统挂牌（seed + 月）</h4>';
+    if (!sys.length) h += '<div class="dim">本月无在售挂牌，下月按 seed 重掷</div>';
+    sys.forEach(function (x) {
+      h += '<div class="bht-row"><span>' + esc(x.材料名) + ' · ' + fmt(x.库存) + ' 件 · ' + fmt(x.单价) +
+        ' 石' + (x.强制 ? ' · <b style="color:#f7d774">保底</b>' : '') + '</span>' +
+        '<button class="b" data-buysys="' + esc(x.材料名) + '">买 ' + fmt(x.剩余额度) + '/' + fmt(x.月上限) + '</button></div>';
+    });
+    h += '</div><div class="bht-col"><h4>玩家挂单（全服）</h4>';
+    if (!list.length) h += '<div class="dim">当前无在售挂单</div>';
+    list.forEach(function (x) {
+      h += '<div class="bht-row"><span>' + esc(x.卖家名 || x.卖家ID) + ' · ' + esc(x.材料名) + '×' + fmt(x.数量) +
+        ' · ' + fmt(x.单价) + ' 石/件</span><button class="b" data-buybht="' + fmt(x.挂单ID) + '">买入 ' + fmt(x.总额) + '</button></div>';
+    });
+    h += '</div></div>';
+    h += '<div class="sec"><h4>上架 / 我的挂单</h4>';
+    h += '<label class="qml">材料名<input class="qmi" id="qbMat" type="text" placeholder="仙材渠道登记的材料名"></label>';
+    h += '<label class="qml">数量<input class="qmi" id="qbQty" type="number" min="1" value="1"></label>';
+    h += '<label class="qml">单价（仙元石）<input class="qmi" id="qbPrice" type="number" min="1" value="1"></label>';
+    h += '<div class="dim">合法区间由服务端下发：选中材料后见「我的挂单 / 价格区间」提示；越界会被拒绝。</div>';
+    h += '<div class="row"><button class="b" data-bhtact="list">上架（材料入托管）</button></div>';
+    if (my.length) {
+      h += '<div class="dim">我的挂单：</div>';
+      my.forEach(function (x) {
+        if (x.状态 !== '在售') return;
+        h += '<div class="bht-row"><span>#' + fmt(x.挂单ID) + ' · ' + esc(x.材料名) + '×' + fmt(x.数量) +
+          ' @ ' + fmt(x.单价) + ' · ' + esc(x.状态) + '</span><button class="b" data-cancelbht="' + fmt(x.挂单ID) + '">下架</button></div>';
+      });
+    }
+    var cds = Object.keys(cd), pity = v.保底计数 || {};
+    h += '<div class="dim">下架冷却：' + (cds.length ? cds.map(function (n) {
+      return esc(n) + ' 至第 ' + fmt(cd[n]) + ' 日'; }).join('、') : '无') +
+      ' · 九转保底计数：' + (Object.keys(pity).length ? Object.keys(pity).map(function (n) {
+        return esc(n) + ' ' + fmt(pity[n]); }).join('、') : '无') + '</div>';
+    h += '<div class="dim">价格区间（服务端）：' + (Object.keys(ranges).length
+      ? Object.keys(ranges).slice(0, 6).map(function (n) { return esc(n) + ' ' + ranges[n].lo + '~' + ranges[n].hi; }).join('、') + ' …'
+      : '—') + '</div></div>';
+    body.innerHTML = h;
+  }
+  /* ---------- Task #3：管家页（地灵代管，不是 NPC；所有数值读服务端下发的 cfg.six） ---------- */
+  function renderSteward() {
+    var ap = me().aperture;
+    if (!ap) { body.innerHTML = '<div class="sec">你还没有仙窍（须先升仙）</div>'; return; }
+    var cfg = sixCfg().管家 || {}, st = ap.管家 || {};
+    var sy = cfg.策略选项 || {}, feeCfg = cfg.雇佣月费 || {};
+    var fee = (feeCfg.按品级 || {})[ap.品级 || ''];
+    var pl = st.策略 && st.策略.种植清单 || [], pri = st.策略 && st.策略.优先级 || [];
+    var h = '<div class="sec"><h4>管家 · 地灵代管（非 NPC）</h4>';
+    h += '<div class="dim">常驻仙窍，按月自动播种 / 收获；欠费停工不停已种，连续欠费达上限自动停用（策略保留）。</div>';
+    h += '<div>状态：<b>' + (st.启用 ? '在岗' : '未雇佣') + '</b> · 福地品级 ' + esc(ap.品级 || '—') +
+      ' · 月费 <b>' + (fee == null ? '—' : fmt(fee)) + '</b> ' + esc(feeCfg.货币类型 || '') +
+      ' · 欠费月 <b>' + fmt(st.欠费月 || 0) + '</b> · 下次月结 ' + fmt(ap.下次结算天 || 0) + ' 日后</div>';
+    h += '<div class="dim">本月播种 ' + fmt(st.本月播种 || 0) + ' 茬 · 本月产出 ' + fmt(st.本月产出 || 0) +
+      ' 件 · 雇佣月 ' + (st.雇佣月 == null ? '—' : (Number(st.雇佣月) + 1)) + '</div>';
+    h += '<div class="row"><button class="b" data-st="hire">雇佣 / 付首月元石</button>' +
+      '<button class="b" data-st="save">保存策略</button><button class="b" data-st="fire">辞退（保留策略）</button></div></div>';
+    h += '<div class="sec"><h4>策略四字段</h4>';
+    h += '<label class="qml">种植清单（有序，逗号分隔；白名单见服务端）' +
+      '<input class="qmi" id="qmsList" type="text" value="' + esc(pl.join(',')) + '"></label>';
+    h += '<label class="qml">优先级（与清单同序，逗号分隔整数，越小越优先）' +
+      '<input class="qmi" id="qmsPri" type="text" value="' + esc(pri.join(',')) + '"></label>';
+    h += '<label class="qml">库存上限（' + fmt((sy.库存上限 || {}).下限) + '~' + fmt((sy.库存上限 || {}).上限) + '）' +
+      '<input class="qmi" id="qmsCap" type="number" value="' +
+      fmt(st.策略 && st.策略.库存上限 != null ? st.策略.库存上限 : (sy.库存上限 || {}).默认) + '"></label>';
+    h += '<label class="qml"><input id="qmsAuto" type="checkbox"' +
+      ((st.策略 && st.策略.成熟自动收) ? ' checked' : '') + '> 成熟自动收（关则留待手动收灵田）</label>';
+    h += '<div class="dim">默认清单 / 上限 / 自动收均取自服务端下发的配置表；客户端只负责编辑与提交，不自行裁定数值。</div></div>';
+    body.innerHTML = h;
+  }
   NS.render = function () {
+    var _ad = me().ascend;
+    if (NS.view !== 'ascend' || !_ad || Number(_ad.步) !== 2) NS.stopQiAnim();
     if (NS.view === 'soul') { hdt.textContent = '魂魄'; renderSoul(); }
     else if (NS.view === 'ascend') { hdt.textContent = '升仙 · 五转→六转'; renderAscend(); }
     else if (NS.view === 'apex') { hdt.textContent = '仙窍 · 小地图'; renderApex(); }
+    else if (NS.view === 'steward') { hdt.textContent = '管家 · 按月种收'; renderSteward(); }
+    else if (NS.view === 'bht') { hdt.textContent = '宝黄天 · 仙材交易'; renderBht(); }
   };
   NS.open = function (v) {
     NS.view = v; mask.className = ''; NS.render();
@@ -21773,8 +22403,32 @@ try{
     var t = e.target; if (!t || t.tagName !== 'BUTTON') return;
     var a = t.getAttribute('data-act'), sw = t.getAttribute('data-swallow'), gs = t.getAttribute('data-gas');
     var sf = t.getAttribute('data-sf'), ap = t.getAttribute('data-ap'), bd = t.getAttribute('data-build'), fm = t.getAttribute('data-form');
-    var pk = t.getAttribute('data-pick'), rp = t.getAttribute('data-replace');
-    if (sw) send({ type: 'soul_swallow', item: sw });
+    var pk = t.getAttribute('data-pick'), rp = t.getAttribute('data-replace'), stb = t.getAttribute('data-st');
+    var bs = t.getAttribute('data-buysys'), bb = t.getAttribute('data-buybht'),
+      cb = t.getAttribute('data-cancelbht'), bact = t.getAttribute('data-bhtact');
+    if (bs) send({ type: 'baohuang_buy', 材料: bs });
+    else if (bb) send({ type: 'bht_buy', 挂单ID: Number(bb) });
+    else if (cb) { if (window.confirm('下架挂单 #' + cb + '？材料退回，按服务端冷却期限制再上架。')) send({ type: 'bht_cancel', 挂单ID: Number(cb) }); }
+    else if (bact === 'list') send({ type: 'bht_list',
+      材料名: ((document.getElementById('qbMat') || {}).value || '').trim(),
+      数量: Number((document.getElementById('qbQty') || {}).value),
+      单价: Number((document.getElementById('qbPrice') || {}).value) });
+    else if (bact === 'query') { send({ type: 'bht_query' }); NS.toast('已向服务端重查宝黄天'); }
+    else if (bact === 'my') { send({ type: 'bht_my' }); NS.toast('已拉取我的挂单 / 保底计数'); }
+    else if (stb === 'hire') send({ type: 'steward_hire' });
+    else if (stb === 'fire') { if (window.confirm('辞退管家？策略会保留，已下种灵田照常成熟。')) send({ type: 'steward_fire' }); }
+    else if (stb === 'save') {
+      var lv = (document.getElementById('qmsList') || {}).value || '';
+      var pv2 = (document.getElementById('qmsPri') || {}).value || '';
+      var cv = (document.getElementById('qmsCap') || {}).value;
+      var av = document.getElementById('qmsAuto');
+      send({ type: 'steward_set', 策略: {
+        种植清单: lv.split(',').map(function (x) { return x.trim(); }).filter(Boolean),
+        优先级: pv2.split(',').map(function (x) { return Number(x.trim()); }).filter(function (x) { return isFinite(x); }),
+        库存上限: Number(cv), 成熟自动收: !!(av && av.checked)
+      } });
+    }
+    else if (sw) send({ type: 'soul_swallow', item: sw });
     else if (pk) { NS.pickForm = (NS.pickForm === pk ? '' : pk); NS.render(); }
     else if (fm) {
       var rpN = (rp != null && rp !== '') ? Number(rp) : null;
@@ -21784,6 +22438,7 @@ try{
       if (window.confirm(tip)) { var mS = { type: 'soul_form_use', gu: fm }; if (rpN != null) mS.replace = rpN; send(mS); NS.pickForm = ''; }
     }
     else if (a === 'suixiao') { if (window.confirm('碎窍不可逆：真元清零、空窍清空、蛊退回背包。确定碎窍？')) send({ type: 'ascend_step', op: '碎窍' }); }
+    else if (a === 'settle') { if (window.confirm('提前结算不可撤销：确定以当前三气裁决福地品质？')) send({ type: 'ascend_step', op: '结算' }); }
     else if (gs) send({ type: 'ascend_step', op: '纳气', gas: gs });
     else if (a === 'fanggu') { send({ type: 'ascend_step', op: '放蛊' }); }
     else if (sf) send({ type: 'ascend_step', op: '师法', choice: sf });
@@ -21814,9 +22469,36 @@ try{
   var lastSig = '';
   setInterval(function () {
     if (!NS.view) return;
-    var m = me(); var sig = JSON.stringify([m.soul && m.soul.值, m.soul && m.soul.魂形态 && m.soul.魂形态.已用, m.bag && m.bag.length, m.ascend && m.ascend.步, m.ascend && m.ascend.纳气, m.ascend && m.ascend.师法, m.aperture && m.aperture.位置, m.aperture && m.aperture.建筑 && m.aperture.建筑.length, m.aperture && m.aperture.仙元, m.aperture && m.aperture.仙元石, m.aperture && m.aperture.灵田 && m.aperture.灵田.length, m.aperture && m.aperture.在窍内]);
+    var m = me(), gi = m.ascend && m.ascend.小游戏;
+    var sig = JSON.stringify([m.soul && m.soul.值, m.soul && m.soul.魂形态 && m.soul.魂形态.已用, m.bag && m.bag.length,
+      m.ascend && m.ascend.步, m.ascend && m.ascend.品质, m.ascend && m.ascend.师法,
+      gi && gi.气值 && gi.气值.天气, gi && gi.气值 && gi.气值.地气, gi && gi.结算,
+      m.学派 && m.学派.境界, m.学派 && m.学派.exp,
+      m.aperture && m.aperture.位置, m.aperture && m.aperture.建筑 && m.aperture.建筑.length,
+      m.aperture && m.aperture.仙元, m.aperture && m.aperture.仙元石,
+      m.aperture && m.aperture.灵田 && m.aperture.灵田.length, m.aperture && m.aperture.在窍内,
+      m.aperture && m.aperture.管家 && m.aperture.管家.启用, m.aperture && m.aperture.管家 && m.aperture.管家.欠费月,
+      m.aperture && m.aperture.管家 && m.aperture.管家.本月播种, m.aperture && m.aperture.管家 && m.aperture.管家.本月产出,
+      m.aperture && m.aperture.炼道大阵 && m.aperture.炼道大阵.命中,
+      m.bht && m.bht.仙元石, m.bht && m.bht.系统挂牌 && m.bht.系统挂牌.length,
+      m.bht && m.bht.玩家挂单 && m.bht.玩家挂单.length, m.bht && m.bht.我的挂单 && m.bht.我的挂单.length]);
     if (sig !== lastSig) { lastSig = sig; NS.render(); }
   }, 700);
+  /* Task #4：宝黄天异步回包（bht_view / bht_my / bht_result）交给新系统面板 */
+  NS.onMsg = function (m) {
+    if (!m) return false;
+    if (m.type === 'bht_view' || m.type === 'bht_my' || m.type === 'bht_result') {
+      if (m.type === 'bht_result') NS.toast(m.msg || ('宝黄天操作成功 · 挂单 #' + (m.挂单ID || '—')));
+      if (NS.view === 'bht') NS.render();
+      return true;
+    }
+    return false;
+  };
+  var _u2bht = window.u2OnMessage;
+  window.u2OnMessage = function (m) {
+    if (window.QMNS && window.QMNS.onMsg && window.QMNS.onMsg(m)) return true;
+    return typeof _u2bht === 'function' ? _u2bht.apply(this, arguments) : false;
+  };
 })();
 /* === QM_NEW_SYS_JS_END === */
 </script>
@@ -22325,6 +23007,521 @@ try{bindMiniMarks();}catch(e){}
 try{setTimeout(scheduleViewMarks,200);setTimeout(scheduleViewMarks,800);}catch(e){}
 })();
 </script>
+
+
+<script id="qm-ui-061">
+/* 42M：魂/仙/窍 三个悬浮圆按钮收进空窍面板 —— 魂魄页 / 仙窍页 / 升仙页。
+   升仙只在「五转巅峰 → 六转」这一步有用：五转巅峰前删按钮；五转巅峰时替换进阶按钮；
+   六转后换回进阶按钮并继续删升仙按钮。仙窍功能六转后才开放，六转前页签灰色不可点。
+   复用 QMNS 的面板 body 节点（事件委托随节点移动仍有效），不改动 QMNS 内部逻辑。 */
+(function(){
+  'use strict';
+  var NS=window.QMNS;
+  var fab=document.getElementById('qmns-fab');if(fab&&fab.parentNode)fab.parentNode.removeChild(fab);
+  function M(){return window.me||{};}
+  function isSix(){var m=M();return !!(m.aperture||(m.ascend&&m.ascend.步>=5)||((m.zhuan|0)>=6));}
+  function atApex(){var m=M();return !!(m.realmCap||(((m.zhuan|0)>=5)&&((m.xiao|0)>=3)))&&!isSix();}
+  /* 42M：用持久引用保存 NS body 节点 —— 搬进页签容器后选择器 #qmns-panel .bd 会查不到，
+     若每次重新查询会把 host 连同 body 一起删掉，第二次切换即失效。 */
+  var NSB=null,NSP=null;
+  function nsBody(){
+    if(NSB&&NSB.isConnected)return NSB;
+    var b=document.querySelector('#qmns-panel .bd');
+    if(b){NSB=b;NSP=b.parentNode;return b;}
+    return null;
+  }
+  var host=null,hidden=[],tabs=null;
+  function restore(){
+    var b=nsBody();
+    if(b&&NSP&&b.parentNode!==NSP)NSP.appendChild(b);
+    if(host&&host.parentNode)host.parentNode.removeChild(host);
+    host=null;hidden.forEach(function(x){try{x.style.display='';}catch(e){}});hidden=[];
+    if(NS)NS.view='';
+  }
+  function showTab(v){
+    var mb=document.getElementById('mBody');if(!mb||!NS)return;
+    restore();
+    if(v==='qiao')return;
+    if(v==='apex'&&!isSix())return;
+    if(v==='ascend'&&!atApex())return;
+    var b=nsBody();if(!b)return;
+    [].slice.call(mb.childNodes).forEach(function(k){
+      if(k.nodeType!==1||k===tabs)return;
+      hidden.push(k);k.style.display='none';
+    });
+    host=document.createElement('div');host.id='qmns-tab-host';
+    host.style.cssText='max-height:70vh;overflow:auto';
+    mb.appendChild(host);host.appendChild(b);
+    NS.view=v;try{NS.render();}catch(e){
+      b.innerHTML='<div class="sec"><div class="dim">该页暂时无法渲染（快照字段未就绪）</div></div>';
+    }
+    if(v==='apex'){
+      if(!M().aperture)NS.toast('尚无仙窍：须先升仙');
+      else if(!M().aperture.在窍内)try{window.send({type:'aperture_enter'});}catch(e){}
+    }
+  }
+  function paintTabs(){
+    if(!tabs)return;
+    var six=isSix(),apex=atApex();
+    tabs.querySelectorAll('[data-qtab]').forEach(function(b){
+      var v=b.getAttribute('data-qtab');
+      var dis=(v==='apex'&&!six)||(v==='ascend'&&!apex);
+      b.disabled=!!dis;
+      b.style.opacity=dis?'.38':'1';
+      b.style.cursor=dis?'not-allowed':'pointer';
+      b.style.display=(v==='ascend'&&!apex)?'none':'';
+      b.classList.toggle('on',b.getAttribute('data-on')==='1');
+    });
+  }
+  function inject(){
+    var mb=document.getElementById('mBody');if(!mb)return;
+    restore();
+    tabs=document.createElement('div');tabs.id='qmns-tabs';
+    tabs.style.cssText='display:flex;gap:6px;margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid #5b4627';
+    [['qiao','空窍'],['soul','魂魄'],['apex','仙窍'],['ascend','升仙']].forEach(function(p){
+      var b=document.createElement('button');b.setAttribute('data-qtab',p[0]);b.textContent=p[1];
+      b.style.cssText='background:#3a2c1a;border:1px solid #8a6d3b;color:#f3d9a4;border-radius:6px;padding:3px 12px;font-size:12px';
+      b.onclick=function(){if(b.disabled)return;
+        tabs.querySelectorAll('[data-qtab]').forEach(function(x){x.removeAttribute('data-on');x.style.outline='';});
+        b.setAttribute('data-on','1');b.style.outline='1px solid #e8c46a';showTab(p[0]);};
+      if(p[0]==='qiao'){b.setAttribute('data-on','1');b.style.outline='1px solid #e8c46a';}
+      tabs.appendChild(b);
+    });
+    mb.insertBefore(tabs,mb.firstChild);
+    paintTabs();
+  }
+  /* 包装空窍面板：原函数照常渲染，随后注入页签栏 */
+  var orig=window.renderQiaoPanel;
+  if(typeof orig==='function'){
+    window.renderQiaoPanel=function(){var r=orig.apply(this,arguments);try{inject();}catch(e){}return r;};
+  }
+  /* 升仙按钮：五转巅峰时替换进阶按钮（隐藏 btnLevel + 同位插入 btnAscend） */
+  var BL=null,BA=null;
+  function fixAscend(){
+    var bl=document.getElementById('btnLevel');if(!bl)return;
+    var need=atApex();
+    if(need&&!BA){
+      BA=document.createElement('button');BA.className='mini';BA.id='btnAscend';BA.textContent='升 仙';
+      BA.title='升仙（五转巅峰 → 六转）';
+      BA.onclick=function(){if(typeof window.closeModal==='function')window.closeModal();
+        if(typeof window.renderQiaoPanel==='function')window.renderQiaoPanel();
+        setTimeout(function(){var b=tabs&&tabs.querySelector('[data-qtab="ascend"]');if(b&&!b.disabled)b.click();},30);};
+      bl.parentNode.insertBefore(BA,bl);bl.style.display='none';
+    }else if(!need&&BA){
+      if(BA.parentNode)BA.parentNode.removeChild(BA);BA=null;bl.style.display='';
+    }
+    if(BA)BA.style.display=need?'':'none';
+    paintTabs();
+  }
+  /* 关闭空窍面板时把 NS body 还回原面板 */
+  var cm=window.closeModal;
+  if(typeof cm==='function')window.closeModal=function(){try{restore();}catch(e){}return cm.apply(this,arguments);};
+  /* 每次快照/境界变化后复核一次按钮与页签状态 */
+  setInterval(function(){try{fixAscend();paintTabs();}catch(e){}},900);
+  setTimeout(fixAscend,300);
+  window.QM_UI061={state:function(){return {six:isSix(),apex:atApex(),ascendBtn:!!BA,
+    tabs:tabs?[].slice.call(tabs.querySelectorAll('[data-qtab]')).map(function(b){
+      return {v:b.getAttribute('data-qtab'),disabled:b.disabled,display:b.style.display};}):[]};},
+    showTab:showTab};
+})();
+</script>
+
+<style id="qmCodexPerfCss">
+/* ============================================================
+   图鉴打开性能 + 定高卡片（覆盖层，位于所有历史 skin 规则之后）
+   视觉参数集中在此处；渲染批大小在 CX_PERF 常量中。
+   ============================================================ */
+:root{
+  --cx-gu-card-h:158px;      /* 蛊虫卡片定高 */
+  --cx-gu-art-max:100px;     /* 立绘最大边长，保持正方形 */
+  --cx-mat-card-h:88px;      /* 材料卡片定高 */
+  --cx-desc-lines:2;         /* 作用说明截断行数 */
+  --cx-mat-badge-h:14px;     /* 转数 / 凡级·仙级徽标槽位高度 */
+  --cx-mat-name-size:11px;
+}
+/* 蛊虫：定高、名字最多两行、立绘不撑破卡片；已点亮态保留 */
+#modal.qm-codex .gcard{
+  height:var(--cx-gu-card-h) !important;min-height:var(--cx-gu-card-h) !important;
+  max-height:var(--cx-gu-card-h) !important;overflow:hidden !important;
+  padding:5px 5px 6px !important;box-sizing:border-box !important;
+  content-visibility:auto;contain-intrinsic-size:auto var(--cx-gu-card-h)}
+#modal.qm-codex .gcard .cx-art{
+  width:min(100%,var(--cx-gu-art-max)) !important;height:auto !important;
+  max-height:var(--cx-gu-art-max) !important;aspect-ratio:1/1 !important;
+  flex:0 0 auto !important;margin:0 auto !important}
+#modal.qm-codex .gcard .cx-n{
+  display:-webkit-box !important;-webkit-box-orient:vertical !important;
+  -webkit-line-clamp:2 !important;overflow:hidden !important;
+  max-height:2.7em !important;line-height:1.3 !important}
+#modal.qm-codex .gcard .cx-meta{
+  white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important}
+/* 材料：定高 + 两行截断；点击走既有 #cxDetail 详情浮层看全文（触屏优先，不依赖 hover） */
+#modal.qm-codex .mcard{
+  display:flex !important;flex-direction:column !important;gap:2px !important;
+  height:var(--cx-mat-card-h) !important;min-height:var(--cx-mat-card-h) !important;
+  max-height:var(--cx-mat-card-h) !important;overflow:hidden !important;
+  padding:5px 6px !important;box-sizing:border-box !important;cursor:pointer;
+  content-visibility:auto;contain-intrinsic-size:auto var(--cx-mat-card-h)}
+#modal.qm-codex .mcard:hover{border-color:var(--gold) !important}
+#modal.qm-codex .mcard .cx-mat-head{
+  display:flex !important;align-items:center !important;gap:4px !important;
+  flex:0 0 auto !important;min-width:0 !important}
+#modal.qm-codex .mcard .cx-mat-name{
+  flex:1 1 auto !important;min-width:0 !important;font-size:var(--cx-mat-name-size) !important;
+  color:#e8dcc0 !important;font-weight:500 !important;
+  white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important}
+#modal.qm-codex .mcard .cx-mat-badges{
+  display:flex !important;flex:0 0 auto !important;align-items:center !important;gap:3px !important;
+  min-height:var(--cx-mat-badge-h) !important}
+#modal.qm-codex .mcard .cx-mat-badge{
+  float:none !important;font-size:8px !important;line-height:1.2 !important;
+  padding:0 3px !important;border:1px solid #46594a !important;border-radius:3px !important;
+  white-space:nowrap !important;color:#9fb7a0 !important;background:transparent !important}
+#modal.qm-codex .mcard .cx-mat-badge.z{color:var(--blue) !important;border-color:var(--blue) !important}
+#modal.qm-codex .mcard .cx-mat-badge.xian{color:#e0a0a8 !important;border-color:#8a5a62 !important}
+#modal.qm-codex .mcard .cx-mat-badge.fan{color:#9fb7a0 !important;border-color:#46594a !important}
+#modal.qm-codex .mcard .hit{
+  flex:0 0 auto !important;font-size:9px !important;color:#8b958c !important;
+  white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important}
+#modal.qm-codex .mcard .d{
+  display:-webkit-box !important;-webkit-box-orient:vertical !important;
+  -webkit-line-clamp:var(--cx-desc-lines) !important;
+  overflow:hidden !important;text-overflow:ellipsis !important;
+  flex:1 1 auto !important;min-height:0 !important;margin-top:2px !important;
+  font-size:9px !important;line-height:1.35 !important;color:#aeb8ad !important}
+/* 小屏竖屏：缩短定高，避免留白过大 */
+@media (max-width:600px){
+  :root{--cx-gu-card-h:124px;--cx-gu-art-max:78px;--cx-mat-card-h:84px}
+}
+</style>
+
+<style id="qmBattleHud">
+/* QM_BATTLE_HUD_BEGIN */
+/* 战斗界面 HUD 化覆盖层 · 程基岩 / battle-hud-v2 任务 #2
+   - 单一覆盖块，末尾注入；只作用于 body.qm-battle
+   - 全部选择器前缀 html body.qm-battle + !important 压旧规则
+   - 不改 DOM / JS / 其他皮肤
+   - 配图独立文件：战斗背景.png（与 client.html 同目录，裸相对路径）
+*/
+
+/* ---------- 1. 画布：全区合并，配图铺底 ---------- */
+html body.qm-battle #fightCard.on{
+  display:block !important;
+  position:fixed !important;
+  left:0 !important;right:0 !important;top:0 !important;bottom:0 !important;
+  width:100vw !important;height:100vh !important;
+  margin:0 !important;padding:0 !important;
+  overflow:hidden !important;
+  border:0 !important;border-radius:0 !important;
+  z-index:600 !important;
+  color:#e8dcc0 !important;
+  text-shadow:0 1px 3px rgba(0,0,0,.92) !important;
+  background-color:#080b0d !important;
+  background-image:url('战斗背景.png') !important;
+  background-size:cover !important;
+  background-position:center center !important;
+  background-repeat:no-repeat !important;
+  box-shadow:none !important}
+
+/* ---------- 2. 顶部标题/状态：暗色磨砂细条 ---------- */
+html body.qm-battle #fightCard.on>h2{
+  position:fixed !important;left:8px !important;top:3px !important;
+  width:auto !important;max-width:36% !important;
+  height:22px !important;line-height:22px !important;
+  margin:0 !important;padding:0 9px !important;
+  border:1px solid rgba(185,154,91,.26) !important;border-radius:6px !important;
+  background:rgba(8,14,18,.56) !important;
+  -webkit-backdrop-filter:blur(8px) !important;backdrop-filter:blur(8px) !important;
+  color:#ecd9ae !important;font-size:10px !important;letter-spacing:1px !important;
+  overflow:hidden !important;white-space:nowrap !important;text-overflow:ellipsis !important;
+  z-index:9 !important}
+html body.qm-battle #fightCard.on>#fightStat{
+  position:fixed !important;right:8px !important;top:3px !important;
+  width:auto !important;max-width:56% !important;
+  height:22px !important;line-height:22px !important;
+  margin:0 !important;padding:0 9px !important;
+  border:1px solid rgba(185,154,91,.26) !important;border-radius:6px !important;
+  background:rgba(8,14,18,.56) !important;
+  -webkit-backdrop-filter:blur(8px) !important;backdrop-filter:blur(8px) !important;
+  color:#d3ccbb !important;font-size:9px !important;text-align:right !important;
+  overflow:hidden !important;white-space:nowrap !important;text-overflow:ellipsis !important;
+  z-index:9 !important}
+
+/* ---------- 3. 战斗区：整块画布，读条保留顶部 ---------- */
+html body.qm-battle #fightCard.on>#btStage{
+  position:absolute !important;
+  left:0 !important;right:0 !important;top:28px !important;bottom:140px !important;
+  width:auto !important;height:auto !important;min-height:0 !important;
+  display:block !important;overflow:visible !important;
+  margin:0 !important;padding:0 !important;
+  border:0 !important;border-radius:0 !important;
+  background:transparent !important;box-shadow:none !important;
+  z-index:2 !important}
+html body.qm-battle #btStage .bt-turnbar{
+  height:32px !important;padding:2px 9px !important;overflow:visible !important;
+  border:0 !important;border-bottom:1px solid rgba(185,154,91,.22) !important;
+  border-radius:0 0 8px 8px !important;
+  background:rgba(8,14,18,.58) !important;
+  -webkit-backdrop-filter:blur(8px) !important;backdrop-filter:blur(8px) !important;
+  z-index:4 !important}
+html body.qm-battle #btStage .bt-timeline{height:26px !important}
+html body.qm-battle #btStage .bt-line{top:13px !important}
+html body.qm-battle #btStage .bt-mid{
+  height:calc(100% - 32px) !important;min-height:0 !important;
+  display:flex !important;align-items:stretch !important}
+
+/* ---------- 4. 撤销敌我分区：去框、去标题，卡片叠在中央留白 ---------- */
+html body.qm-battle #btStage .bt-field{
+  flex:1 1 auto !important;
+  display:flex !important;flex-direction:column !important;
+  justify-content:center !important;align-items:center !important;
+  gap:12px !important;
+  padding:8px 14px !important;
+  border:0 !important;background:transparent !important;
+  overflow:auto !important}
+html body.qm-battle #btStage .bt-zone,
+html body.qm-battle #btStage .bt-zone.enemy,
+html body.qm-battle #btStage .bt-zone.ally{
+  position:relative !important;
+  flex:0 0 auto !important;
+  display:block !important;
+  width:100% !important;height:auto !important;min-height:0 !important;
+  margin:0 !important;padding:0 !important;
+  border:0 !important;border-radius:0 !important;
+  background:transparent !important;box-shadow:none !important}
+html body.qm-battle #btStage .bt-zlabel{display:none !important}
+html body.qm-battle #btStage .bt-row{
+  display:flex !important;flex-wrap:wrap !important;
+  justify-content:center !important;align-items:center !important;
+  gap:10px !important;overflow:visible !important}
+
+/* ---------- 5. 单位卡片：暗色磨砂玻璃，红=敌 / 金=我 边框保留 ---------- */
+html body.qm-battle #btStage .bt-card{
+  width:150px !important;max-width:44vw !important;
+  padding:8px !important;font-size:10px !important;
+  border:1px solid rgba(185,154,91,.42) !important;border-radius:10px !important;
+  background:rgba(10,18,22,.52) !important;
+  -webkit-backdrop-filter:blur(9px) saturate(1.12) !important;
+  backdrop-filter:blur(9px) saturate(1.12) !important;
+  box-shadow:0 6px 24px rgba(0,0,0,.46),inset 0 1px 0 rgba(255,255,255,.06) !important;
+  color:#e8dcc0 !important;
+  text-shadow:0 1px 2px rgba(0,0,0,.95) !important}
+html body.qm-battle #btStage .bt-card.enemy{border-color:rgba(206,96,80,.74) !important}
+html body.qm-battle #btStage .bt-card.ally{border-color:rgba(222,186,108,.74) !important}
+html body.qm-battle #btStage .bt-card.current{
+  border-color:#e8c46a !important;
+  box-shadow:0 0 0 1px #e8c46a,0 0 26px rgba(185,154,91,.5),0 6px 24px rgba(0,0,0,.46) !important}
+html body.qm-battle #btStage .bt-card:hover{transform:translateY(-3px) !important}
+html body.qm-battle #btStage .bt-card .bt-portrait{
+  height:26px !important;min-height:26px !important;
+  border:1px solid rgba(255,255,255,.12) !important;border-radius:6px !important;
+  background:rgba(12,22,26,.44) !important;
+  color:#e8dcc0 !important;text-shadow:0 1px 2px #000 !important}
+html body.qm-battle #btStage .bt-card.enemy .bt-portrait{
+  border-color:rgba(206,96,80,.6) !important;color:#f2bfb4 !important}
+html body.qm-battle #btStage .bt-card.ally .bt-portrait{
+  border-color:rgba(222,186,108,.6) !important;color:#f2d98f !important}
+html body.qm-battle #btStage .bt-card .bt-bar{
+  background:rgba(0,0,0,.42) !important;
+  border-color:rgba(255,255,255,.14) !important}
+html body.qm-battle #btStage .bt-card .bt-trait{
+  border-color:rgba(159,180,168,.3) !important;
+  background:rgba(12,22,26,.4) !important;color:#c6d4c9 !important}
+
+/* ---------- 6. 战斗日志：独立浮层（磨砂），脱离布局流 ---------- */
+html body.qm-battle #fightCard.on>#qm3bRight>#qm3bLog,
+html body.qm-battle #btStage .bt-log{
+  position:fixed !important;
+  right:12px !important;left:auto !important;top:70px !important;bottom:auto !important;
+  width:min(300px,32vw) !important;
+  height:min(230px,34vh) !important;
+  max-height:none !important;
+  flex:none !important;
+  display:flex !important;flex-direction:column !important;
+  overflow:hidden !important;
+  margin:0 !important;padding:0 !important;
+  border:1px solid rgba(185,154,91,.28) !important;border-radius:10px !important;
+  background:rgba(8,14,18,.58) !important;
+  -webkit-backdrop-filter:blur(9px) !important;backdrop-filter:blur(9px) !important;
+  box-shadow:0 8px 30px rgba(0,0,0,.52) !important;
+  color:#d3ccbb !important;text-shadow:0 1px 2px #000 !important;
+  z-index:9 !important}
+html body.qm-battle #qm3bLog .bt-log,
+html body.qm-battle #btStage .bt-log .bt-loglist{
+  flex:1 1 auto !important;min-height:0 !important;height:100% !important;
+  max-height:none !important;overflow:hidden !important;
+  border:0 !important;border-radius:0 !important;background:transparent !important}
+html body.qm-battle #qm3bLog .bt-loghead{
+  flex:0 0 auto !important;
+  padding:5px 9px !important;
+  border:0 !important;border-bottom:1px solid rgba(185,154,91,.22) !important;
+  background:rgba(185,154,91,.10) !important;
+  color:#ecd9ae !important;font-size:10px !important;letter-spacing:2px !important;
+  text-shadow:0 1px 2px #000 !important}
+html body.qm-battle #qm3bLog .bt-loglist{
+  flex:1 1 auto !important;min-height:0 !important;max-height:none !important;
+  overflow:auto !important;margin:0 !important;padding:6px 9px !important;
+  color:#d3ccbb !important;font-size:9px !important;line-height:1.6 !important;
+  text-shadow:0 1px 2px #000 !important}
+
+/* ---------- 7. 可切换页面区（tabs + actPanel）：按钮上方磨砂浮层 ---------- */
+html body.qm-battle #fightCard.on>#qm3bRight{
+  position:fixed !important;
+  left:calc(50% - min(310px,43vw)) !important;right:auto !important;
+  top:auto !important;bottom:36px !important;
+  transform:none !important;
+  margin:0 !important;
+  width:min(620px,86vw) !important;
+  height:auto !important;max-height:112px !important;min-height:0 !important;
+  display:flex !important;flex-direction:column !important;gap:4px !important;
+  padding:5px 7px !important;
+  border:0 !important;border-radius:10px !important;
+  background:transparent !important;
+  -webkit-backdrop-filter:none !important;backdrop-filter:none !important;
+  box-shadow:none !important;
+  overflow:visible !important;
+  color:#e8dcc0 !important;text-shadow:0 1px 2px #000 !important;
+  z-index:9 !important}
+/* 磨砂底用伪元素：backdrop-filter 留在伪元素上，避免父级成为 fixed 日志的包含块 */
+html body.qm-battle #fightCard.on>#qm3bRight::before{
+  content:'' !important;
+  position:absolute !important;inset:0 !important;
+  border:1px solid rgba(185,154,91,.28) !important;border-radius:10px !important;
+  background:rgba(8,14,18,.58) !important;
+  -webkit-backdrop-filter:blur(9px) !important;backdrop-filter:blur(9px) !important;
+  box-shadow:0 8px 30px rgba(0,0,0,.52) !important;
+  pointer-events:none !important;z-index:0 !important}
+html body.qm-battle #qm3bRight>#qm3aLeft{
+  position:relative !important;z-index:1 !important;
+  flex:1 1 auto !important;
+  height:auto !important;min-height:0 !important;max-height:none !important;
+  display:flex !important;flex-direction:column !important;gap:4px !important;
+  margin:0 !important;padding:0 !important;
+  border:0 !important;background:transparent !important;
+  overflow:auto !important}
+html body.qm-battle .qm3a-tabs{
+  display:grid !important;grid-template-columns:repeat(4,1fr) !important;
+  gap:4px !important;margin:0 !important;flex:0 0 auto !important}
+html body.qm-battle .qm3a-tabs button{
+  background:rgba(20,30,34,.55) !important;
+  border:1px solid rgba(185,154,91,.30) !important;border-radius:6px !important;
+  color:#d3ccbb !important;font-size:10px !important;
+  padding:4px 2px !important;letter-spacing:0 !important;
+  text-shadow:0 1px 2px #000 !important}
+html body.qm-battle .qm3a-tabs button.on{
+  background:rgba(185,154,91,.22) !important;
+  border-color:#d6b468 !important;color:#f2d98f !important}
+html body.qm-battle .qm3a-tabs button.danger{
+  border-color:rgba(206,96,80,.55) !important;color:#f2bfb4 !important}
+html body.qm-battle #qm3aLeft #actPanel{
+  flex:1 1 auto !important;min-height:0 !important;max-height:none !important;
+  margin:0 !important;padding:4px 6px !important;
+  border:0 !important;border-radius:0 !important;background:transparent !important;
+  color:#e8dcc0 !important;font-size:10px !important;
+  overflow:auto !important;text-shadow:0 1px 2px #000 !important}
+html body.qm-battle #actPanel .gsk{
+  background:rgba(16,26,30,.55) !important;
+  border-color:rgba(185,154,91,.28) !important;
+  color:#e8dcc0 !important;text-shadow:0 1px 2px #000 !important}
+html body.qm-battle #actPanel .gsk.on{
+  background:rgba(185,154,91,.24) !important;border-color:#d6b468 !important}
+html body.qm-battle #actPanel .mini{
+  background:rgba(20,30,34,.55) !important;
+  border-color:rgba(185,154,91,.30) !important;
+  color:#e8dcc0 !important;text-shadow:0 1px 2px #000 !important}
+
+/* ---------- 8. 按钮：屏幕底部磨砂浮层 ---------- */
+html body.qm-battle #fightCard.on>#fightCardTail{
+  position:fixed !important;
+  left:50% !important;right:auto !important;top:auto !important;bottom:2px !important;
+  transform:translateX(-50%) !important;
+  width:auto !important;height:30px !important;
+  display:flex !important;justify-content:center !important;align-items:center !important;
+  gap:8px !important;margin:0 !important;padding:0 10px !important;
+  border:1px solid rgba(185,154,91,.28) !important;border-radius:8px !important;
+  background:rgba(8,14,18,.58) !important;
+  -webkit-backdrop-filter:blur(9px) !important;backdrop-filter:blur(9px) !important;
+  box-shadow:0 6px 24px rgba(0,0,0,.52) !important;
+  z-index:9 !important}
+html body.qm-battle #fightCardTail .mini{
+  font-size:10px !important;padding:4px 14px !important;
+  background:rgba(20,30,34,.52) !important;
+  border:1px solid rgba(185,154,91,.35) !important;border-radius:6px !important;
+  color:#e8dcc0 !important;text-shadow:0 1px 2px #000 !important}
+
+/* QM_BATTLE_HUD_END */
+</style>
+
+<style id="qmBtlDiag2">
+/* QM_BTL_DIAG2_BEGIN */
+/* 战斗界面「位置回归对角 + 视觉保留」覆盖层 · 程基岩 / battle-diag2 任务 #19/#20
+   - 叠在 #qmBattleHud 之后，只覆盖定位类属性（position/left/right/top/bottom/width/height/display/transform）
+   - HUD 视觉（background / backdrop-filter / border / color / box-shadow / text-shadow）一律不动
+   - 不改 DOM / JS / 皮肤 / 配图路径；全部选择器前缀 html body.qm-battle + !important
+   - 目标落位：日志↖ / 读条↑(HUD 原位) / 敌↗ / 我↙ / 页面区↘(按钮上方) / 按钮↘底部
+*/
+
+/* 1) 战斗日志 → 左上 ↖ ---------------------------------------------------
+   保持 fixed 相对视口：#qm3bRight 自身 backdrop-filter:none（HUD 已把磨砂移到
+   ::before），本块不给它加 transform/filter，故日志不会被磨砂父级捕获。 */
+html body.qm-battle #fightCard.on>#qm3bRight>#qm3bLog{
+  left:12px !important;right:auto !important;top:70px !important;bottom:auto !important;
+  width:min(300px,32vw) !important;height:min(230px,34vh) !important}
+
+/* 2) 摊平中间容器：读条保持顶部通栏，敌我 zone 脱离 flex 居中堆叠 -----------
+   .bt-field 用 display:contents 去盒，避免其 overflow/padding 参与布局；
+   .bt-zone 改 fixed 直接锚定视口四角（#btStage 及其祖先均无 transform/filter）。 */
+html body.qm-battle #btStage .bt-field{
+  display:contents !important}
+
+/* 3) 敌方区域 → 右上 ↗ ---------------------------------------------------
+   卡片视觉（红边 / 暗色磨砂 / 模糊 / 圆角）全部继承 HUD，仅改定位与尺寸。 */
+html body.qm-battle #btStage .bt-zone.enemy{
+  position:fixed !important;
+  right:12px !important;left:auto !important;top:70px !important;bottom:auto !important;
+  width:min(340px,32vw) !important;height:min(250px,40vh) !important;
+  margin:0 !important;padding:0 !important;
+  overflow:auto !important}
+
+/* 4) 我方区域 → 左下 ↙ ---------------------------------------------------
+   金边 / 磨砂视觉继承 HUD；与左上日志、右下页面区均不重叠。 */
+html body.qm-battle #btStage .bt-zone.ally{
+  position:fixed !important;
+  left:12px !important;right:auto !important;top:auto !important;bottom:12px !important;
+  width:min(380px,34vw) !important;height:min(280px,42vh) !important;
+  margin:0 !important;padding:0 !important;
+  overflow:auto !important}
+
+/* 5) 可释放蛊虫等页面（tabs + actPanel）→ 右下 ↘，按钮上方 ----------------
+   尺寸沿用 HUD 现值；只把 left/bottom 从「居中底部」改到「右下、按钮上方」。
+   保持 backdrop-filter:none（磨砂底仍在 ::before），确保日志 fixed 不被捕获。 */
+html body.qm-battle #fightCard.on>#qm3bRight{
+  left:auto !important;right:12px !important;top:auto !important;bottom:44px !important;
+  width:min(620px,86vw) !important;
+  transform:none !important}
+
+/* 6) 战斗等四个按钮 → 右下底部 ↘ -----------------------------------------
+   与页面区间距 12px（页面区底边 y≈676，按钮顶边 y≈688 @1280×720）。 */
+html body.qm-battle #fightCard.on>#fightCardTail{
+  left:auto !important;right:12px !important;top:auto !important;bottom:2px !important;
+  transform:none !important}
+
+/* QM_BTL_DIAG2_END */
+</style>
+
+<style id="qmBtlTabs">
+/* QM_BTL_TABS_BEGIN */
+/* 战斗操作页「标签置底 + 内容在上」覆盖层 · 程基岩 / battle-tabs 任务 #22
+   - 叠在 #qmBtlDiag2 之后、</body> 之前；只用 flex order 对调 #qm3aLeft 内两个直接子元素
+   - 不改 DOM / JS / 背景 / 边框 / 颜色 / 配图；#fightCardTail 四个按钮原地不动
+   - 全部选择器前缀 html body.qm-battle + !important；回滚只需删本小块
+   - 目标：#actPanel（操作内容）order:1 在上；.qm3a-tabs（战斗/调息/背包/逃跑）order:2 在下
+   - #track 为 display:none、.bt-log 已被 qm3bJs 搬入 #qm3bLog，均非 #qm3aLeft 可见直接子元素
+*/
+html body.qm-battle #qm3aLeft>#actPanel{order:1 !important}
+html body.qm-battle #qm3aLeft>.qm3a-tabs{order:2 !important}
+/* QM_BTL_TABS_END */
+</style>
 
 </body>
 </html>
