@@ -53,3 +53,29 @@ lianji_v020_from_1a83d336.patch
 # 出包目录里的大压缩包，走 Release 附件或网盘
 出包/*.zip
 出包/*.7z
+
+# ===== 2026-12-19：开发临时目录 / 测试副本 / 派生产物不入库 =====
+_bak_*/
+_bak_*.js
+_test_*/
+_qa_accept_*/
+_本轮修正_*/
+_mine_*/
+_online_*/
+.tmp_*/
+.probe_*/
+*.bak
+.workbuddy/
+出包/服务端_*_增量同步包/
+出包/服务端_*_同步包/
+预览/第*/
+预览/*.miora
+theme/battle/_preview/
+*.miora
+# 当前热更压缩包由发布流程生成，不入库（历史已跟踪的旧包保持原状）
+hotfix/*.zip
+
+# ===== 运行期生成数据 =====
+runtime/server/data/
+runtime/server/tapmap/
+server/data/
